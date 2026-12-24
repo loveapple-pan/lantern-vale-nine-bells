@@ -1,0 +1,257 @@
+// The vale itself: geography, the pre-rendered terrain, and everything
+// planted on it — trees, houses, chests, star shards and moonherbs.
+
+import { WORLD_W, WORLD_H, SEED, BELLS, TOWNS, ROADS, RIVER, LAKE, SEA_Y, VOLCANO } from "./config.js";
+import { makeRng, fbm, noise2, clamp, lerp, dist, polylineDistance, samplePolyline } from "./random.js";
+
+export const roadSamples = ROADS.flatMap((r) => samplePolyline(r, 40));
+export const riverSamples = samplePolyline(RIVER, 40);
+
+export function seaEdgeY(x) {
+  return SEA_Y + Math.sin(x * 0.0016) * 90 + (fbm(x * 0.002, 3.3, 41) - 0.5) * 160;
+}
+
+export function isWater(x, y) {
+  if (y > seaEdgeY(x)) return true;
+  const lx = (x - LAKE.x) / LAKE.rx, ly = (y - LAKE.y) / LAKE.ry;
+  if (lx * lx + ly * ly < 1) return true;
+  return polylineDistance(x, y, RIVER) < 52;
+}
+
+export function biomeAt(x, y) {
+  if (isWater(x, y)) return "water";
+  if (dist(x, y, VOLCANO.x, VOLCANO.y) < VOLCANO.r * (0.8 + fbm(x * 0.0022, y * 0.0022, 43) * 0.42)) return "ember";
+  if (y < 780 + (fbm(x * 0.0018, 8.8, 53) - 0.5) * 420) return "snow";
+  if (x > 3720 + (fbm(y * 0.0016, 2.2, 59) - 0.5) * 560 && y > 1180 + (fbm(x * 0.002, 4.4, 61) - 0.5) * 300) return "desert";
+  if (y > seaEdgeY(x) - 190) return "coast";
+  const forest = fbm(x * 0.0009, y * 0.0009, 67);
+  const fx = (x - 2480) / 1080, fy = (y - 1680) / 880;
+  if (fx * fx + fy * fy < 0.72 + forest * 0.55 && forest > 0.4) return "forest";
+  return "meadow";
+}
+
+const TERRAIN_COLORS = {
+  meadow: ["#79a85b", "#86b968", "#6d9c50", "#93c173"],
+  forest: ["#4e7d46", "#578a4c", "#456f3e", "#619453"],
+  snow: ["#e9eef2", "#f2f5f8", "#dde6ee", "#ffffff"],
+  desert: ["#e0bd7e", "#e8c98d", "#d4ad68", "#efD59c"],
+  ember: ["#5a4a44", "#66524a", "#4c3e3a", "#75605a"],
+  coast: ["#e6d29a", "#eddaa8", "#dcc488", "#f2e3b4"],
+  water: ["#3d7ea6", "#468cb5", "#357294", "#5299c2"],
+};
+
+function terrainColor(x, y) {
+  const b = biomeAt(x, y);
+  const palette = TERRAIN_COLORS[b];
+  const n = fbm(x * 0.006, y * 0.006, 71);
+  const idx = clamp(Math.floor(n * palette.length), 0, palette.length - 1);
+  return palette[idx];
+}
+
+// Paint the whole vale once at half scale; the frame loop blits a window.
+export function paintTerrain() {
+  const scale = 0.5;
+  const c = document.createElement("canvas");
+  c.width = WORLD_W * scale; c.height = WORLD_H * scale;
+  const g = c.getContext("2d");
+  const step = 26;
+  for (let y = 0; y < WORLD_H; y += step) {
+    for (let x = 0; x < WORLD_W; x += step) {
+      g.fillStyle = terrainColor(x + step / 2, y + step / 2);
+      g.fillRect(x * scale - 1, y * scale - 1, step * scale + 2, step * scale + 2);
+    }
+  }
+  // Soft biome mottling so fields do not read as a checkerboard.
+  const rng = makeRng(SEED + 5);
+  for (let i = 0; i < 2600; i++) {
+    const x = rng() * WORLD_W, y = rng() * WORLD_H;
+    const b = biomeAt(x, y);
+    g.fillStyle = TERRAIN_COLORS[b][Math.floor(rng() * 4)];
+    g.globalAlpha = 0.16 + rng() * 0.2;
+    g.beginPath();
+    g.ellipse(x * scale, y * scale, (30 + rng() * 130) * scale, (18 + rng() * 70) * scale, rng() * 3, 0, 7);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  // Mirror Lake and the river, with a pale shore line.
+  const drawWater = () => {
+    g.beginPath();
+    g.ellipse(LAKE.x * scale, LAKE.y * scale, LAKE.rx * scale, LAKE.ry * scale, 0, 0, 7);
+    g.fill();
+    g.lineCap = "round"; g.lineJoin = "round";
+    g.beginPath();
+    RIVER.forEach(([x, y], i) => (i ? g.lineTo(x * scale, y * scale) : g.moveTo(x * scale, y * scale)));
+    g.lineWidth = 104 * scale; g.stroke();
+    g.beginPath();
+    g.moveTo(0, WORLD_H * scale);
+    for (let x = 0; x <= WORLD_W; x += 80) g.lineTo(x * scale, seaEdgeY(x) * scale);
+    g.lineTo(WORLD_W * scale, WORLD_H * scale);
+    g.closePath(); g.fill();
+  };
+  g.fillStyle = "#e8d9a8"; g.strokeStyle = "#e8d9a8";
+  g.save(); g.translate(0, 7 * scale); drawWater(); g.restore();
+  g.fillStyle = "#3d7ea6"; g.strokeStyle = "#3d7ea6"; drawWater();
+  g.fillStyle = "rgba(255,255,255,.20)";
+  for (let i = 0; i < 240; i++) {
+    const x = rng() * WORLD_W, y = rng() * WORLD_H;
+    if (!isWater(x, y)) continue;
+    g.beginPath();
+    g.ellipse(x * scale, y * scale, (16 + rng() * 42) * scale, 3.2 * scale, 0, 0, 7);
+    g.fill();
+  }
+  // Farm fields around Lanternbrook and the caravanserai oasis.
+  const field = (x, y, w, h, color, angle) => {
+    g.save(); g.translate(x * scale, y * scale); g.rotate(angle);
+    g.fillStyle = color; g.globalAlpha = 0.85;
+    g.fillRect(-w * scale / 2, -h * scale / 2, w * scale, h * scale);
+    g.globalAlpha = 0.25; g.strokeStyle = "#5d4a26"; g.lineWidth = 2;
+    for (let i = -w / 2; i < w / 2; i += 26) {
+      g.beginPath(); g.moveTo(i * scale, -h * scale / 2); g.lineTo(i * scale, h * scale / 2); g.stroke();
+    }
+    g.restore(); g.globalAlpha = 1;
+  };
+  field(430, 1760, 420, 260, "#c9a84c", 0.12);
+  field(1120, 2320, 380, 240, "#8fae4e", -0.2);
+  field(420, 2380, 340, 220, "#a8bf57", 0.3);
+  field(4140, 2720, 360, 200, "#7fae56", 0.08);
+  // Roads: a pale worn track with a darker centre line.
+  for (const road of ROADS) {
+    for (const [width, color] of [[46, "#cbb27f"], [34, "#dcc493"], [5, "rgba(140,110,70,.5)"]]) {
+      g.strokeStyle = color; g.lineWidth = width * scale;
+      g.lineCap = "round"; g.lineJoin = "round";
+      g.beginPath();
+      road.forEach(([x, y], i) => (i ? g.lineTo(x * scale, y * scale) : g.moveTo(x * scale, y * scale)));
+      g.stroke();
+    }
+  }
+  // Town plazas.
+  for (const t of TOWNS) {
+    g.fillStyle = "#d9c491";
+    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.62 * scale, t.r * 0.5 * scale, 0, 0, 7); g.fill();
+    g.strokeStyle = "rgba(140,110,70,.45)"; g.lineWidth = 3;
+    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.62 * scale, t.r * 0.5 * scale, 0, 0, 7); g.stroke();
+  }
+  // The volcano cone and its lava seams.
+  const vg = g.createRadialGradient(VOLCANO.x * scale, VOLCANO.y * scale, 10, VOLCANO.x * scale, VOLCANO.y * scale, VOLCANO.r * scale);
+  vg.addColorStop(0, "#3a2f2c"); vg.addColorStop(0.55, "#5a463e"); vg.addColorStop(1, "rgba(90,70,62,0)");
+  g.fillStyle = vg;
+  g.beginPath(); g.arc(VOLCANO.x * scale, VOLCANO.y * scale, VOLCANO.r * scale, 0, 7); g.fill();
+  g.strokeStyle = "#e06a3a"; g.lineWidth = 5 * scale; g.lineCap = "round";
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    g.beginPath();
+    g.moveTo(VOLCANO.x * scale, VOLCANO.y * scale);
+    g.quadraticCurveTo(
+      (VOLCANO.x + Math.cos(a + 0.3) * 260) * scale, (VOLCANO.y + Math.sin(a + 0.3) * 260) * scale,
+      (VOLCANO.x + Math.cos(a) * 470) * scale, (VOLCANO.y + Math.sin(a) * 470) * scale);
+    g.stroke();
+  }
+  g.fillStyle = "#f0873a";
+  g.beginPath(); g.ellipse(VOLCANO.x * scale, VOLCANO.y * scale, 74 * scale, 40 * scale, 0, 0, 7); g.fill();
+  g.fillStyle = "#ffd23e";
+  g.beginPath(); g.ellipse(VOLCANO.x * scale, VOLCANO.y * scale, 40 * scale, 21 * scale, 0, 0, 7); g.fill();
+  return c;
+}
+
+function nearRoadOrWater(x, y, pad) {
+  if (isWater(x, y)) return true;
+  for (const [rx, ry] of roadSamples) if (Math.abs(rx - x) < pad && Math.abs(ry - y) < pad && dist(x, y, rx, ry) < pad) return true;
+  return false;
+}
+
+function nearPlace(x, y, pad) {
+  for (const b of BELLS) if (dist(x, y, b.x, b.y) < pad) return true;
+  for (const t of TOWNS) if (dist(x, y, t.x, t.y) < t.r * 0.72) return true;
+  return false;
+}
+
+// Everything standing on the terrain, sorted for the painter each frame.
+export function plantWorld() {
+  const rng = makeRng(SEED);
+  const objects = [];
+  const add = (kind, x, y, extra = {}) => objects.push({ kind, x, y, s: 0.8 + rng() * 0.55, seed: rng() * 100, ...extra });
+
+  // Trees and rocks by biome, denser where the noise says forest.
+  for (let i = 0; i < 5200; i++) {
+    const x = 60 + rng() * (WORLD_W - 120), y = 60 + rng() * (WORLD_H - 160);
+    if (nearRoadOrWater(x, y, 58) || nearPlace(x, y, 130)) continue;
+    const b = biomeAt(x, y);
+    const density = b === "forest" ? 0.58 : b === "meadow" ? 0.27 : b === "snow" ? 0.34 : b === "coast" ? 0.14 : 0.26;
+    if (rng() > density) continue;
+    if (b === "forest" || b === "snow") add(rng() < 0.82 ? "pine" : "rock", x, y, { snowCap: b === "snow" });
+    else if (b === "desert") add(rng() < 0.55 ? "cactus" : "rock", x, y);
+    else if (b === "ember") add(rng() < 0.6 ? "deadTree" : "rock", x, y);
+    else add(rng() < 0.62 ? "oak" : rng() < 0.5 ? "bush" : "rock", x, y);
+  }
+  // Flowers, grass tufts and reeds: small colour, no collision.
+  for (let i = 0; i < 1500; i++) {
+    const x = rng() * WORLD_W, y = rng() * WORLD_H;
+    if (isWater(x, y)) continue;
+    const b = biomeAt(x, y);
+    if (b === "meadow" || b === "forest") add(rng() < 0.5 ? "flowers" : "grass", x, y);
+    else if (b === "coast") add("grass", x, y);
+  }
+  // Houses ring each town plaza; a well and lanterns at the centre.
+  for (const t of TOWNS) {
+    const n = t.id === "lanternbrook" ? 11 : 7;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rng() * 0.35;
+      const r = t.r * (0.52 + rng() * 0.3);
+      const x = t.x + Math.cos(a) * r, y = t.y + Math.sin(a) * r * 0.82;
+      if (isWater(x, y)) continue;
+      add("house", x, y, { roof: t.roof, w: 74 + rng() * 40, h: 58 + rng() * 26 });
+    }
+    add("well", t.x + 40, t.y + 26);
+    add("stall", t.x + 128, t.y + 96, { roof: t.roof });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add("lamp", t.x + Math.cos(a) * t.r * 0.42, t.y + Math.sin(a) * t.r * 0.34);
+    }
+    add("signpost", t.x + t.r * 0.55, t.y + 60, { label: t.name });
+  }
+  // Lanterns along the roads: the route home, lit.
+  roadSamples.forEach(([x, y], i) => { if (i % 7 === 3) add("lamp", x + 34, y - 20); });
+  // Landmark dressing at each bell.
+  for (const b of BELLS) {
+    add("bellTower", b.x, b.y, { bellId: b.id });
+    add("lamp", b.x - 70, b.y + 46); add("lamp", b.x + 70, b.y + 46);
+    add("signpost", b.x + 96, b.y + 74, { label: b.name.replace(" Bell", "") });
+  }
+  add("lighthouse", 560, 3060);
+  add("windmill", 1090, 1480);
+  add("observatory", 3090, 700);
+  add("watchtower", 2540, 1170);
+  add("shrine", 3920, 440);
+  add("forge", 4470, 1090);
+  add("jetty", 2050, 2720);
+  add("stable", 900, 2180);
+  // Fences around the stable paddock.
+  for (let x = 800; x <= 1040; x += 40) { add("fence", x, 2058); add("fence", x, 2230); }
+
+  // Treasure chests tucked off the road.
+  const chests = [];
+  const chestSpots = [[420, 1290], [1520, 980], [2380, 2420], [3020, 1920], [3560, 1080],
+    [4120, 1980], [4720, 2860], [980, 2860], [3380, 3120], [1860, 620], [4520, 640], [640, 2620]];
+  for (const [x, y] of chestSpots) chests.push({ x, y, opened: false, gold: 24 + Math.floor(rng() * 40) });
+
+  // Star shards: thirty glints scattered to reward wandering.
+  const shards = [];
+  while (shards.length < 30) {
+    const x = 120 + rng() * (WORLD_W - 240), y = 120 + rng() * (WORLD_H - 320);
+    if (nearPlace(x, y, 90)) continue;
+    shards.push({ x, y, taken: false, phase: rng() * 6.28 });
+  }
+  // Moonherbs near water and shade, for Wren's tonic.
+  const herbs = [];
+  while (herbs.length < 18) {
+    const x = 120 + rng() * (WORLD_W - 240), y = 300 + rng() * (WORLD_H - 500);
+    if (isWater(x, y) || biomeAt(x, y) === "desert" || biomeAt(x, y) === "ember") continue;
+    herbs.push({ x, y, taken: false, phase: rng() * 6.28 });
+  }
+  return { objects, chests, shards, herbs };
+}
+
+export const SOLID_KINDS = new Set(["pine", "oak", "rock", "cactus", "deadTree", "house", "well",
+  "lighthouse", "windmill", "observatory", "watchtower", "shrine", "forge", "stable", "bellTower"]);
+export const SOLID_RADIUS = { house: 52, lighthouse: 46, windmill: 40, observatory: 58, watchtower: 38,
+  shrine: 44, forge: 48, stable: 54, bellTower: 30, well: 26, pine: 15, oak: 17, rock: 20, cactus: 14, deadTree: 14 };

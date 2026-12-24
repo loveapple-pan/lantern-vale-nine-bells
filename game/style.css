@@ -1,0 +1,20 @@
+/* Lantern Vale page frame: the game itself is drawn on one canvas. */
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #101820; }
+body {
+  display: grid; place-items: center; min-height: 100vh; overflow: hidden;
+  font-family: Georgia, "Times New Roman", serif; color: #f4e8c8;
+  background: radial-gradient(1200px 700px at 50% 38%, #24384a 0%, #101820 62%, #080d13 100%);
+}
+#stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; }
+#game {
+  display: block; width: 100%; height: 100%; border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(244,232,200,.14);
+  background: #79a85b; cursor: crosshair;
+}
+#fallback {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  font-size: 13px; letter-spacing: .04em; color: rgba(244,232,200,.55);
+  pointer-events: none; white-space: nowrap;
+}
+@media (max-aspect-ratio: 16/9) { #fallback { display: none; } }
