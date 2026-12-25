@@ -7,9 +7,9 @@ export function applyShot(state, name) {
   state.screen = "play";
   state.banner = null;
   if (name === "cover") {
-    // Riding east on the meadow road: Windmill Hill and its rung bell
-    // behind, the pinewood and the next bell ahead.
-    p.x = 1520; p.y = 1600; p.face = 1; p.angle = -0.12;
+    // Riding east on the meadow road, framed so the whole windmill
+    // stands in shot left of the rider, pinewood and wolves ahead.
+    p.x = 1450; p.y = 1500; p.face = 1; p.angle = -0.12;
     p.mode = "horse"; p.gold = 86; p.level = 3; p.hearts = 5;
     state.horse.x = p.x; state.horse.y = p.y; state.horse.face = 1;
     state.quest.rung = new Set(["windmill", "harbor"]);
@@ -40,8 +40,10 @@ export function applyShot(state, name) {
     state.timeOfDay = 0.4;
     state.mapOpen = true;
   } else if (name === "night") {
-    // Sailing Mirror Lake under stars toward the Ferry Dock bell.
-    p.x = 1880; p.y = 2600; p.face = 1; p.angle = -0.15;
+    // Sailing Mirror Lake under stars, close in to the Ferry Dock
+    // jetty so bell tower, houses and lanterns fill the right of
+    // frame and the open water is a backdrop, not half the picture.
+    p.x = 2005; p.y = 2675; p.face = 1; p.angle = -0.15;
     p.mode = "boat"; p.gold = 97; p.level = 3;
     state.boat.x = p.x; state.boat.y = p.y; state.boat.angle = -0.15; state.boat.wake = 0.8;
     state.quest.rung = new Set(["windmill", "harbor", "oak"]);

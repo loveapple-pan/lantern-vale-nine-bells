@@ -354,15 +354,20 @@ export function drawFullMap(g, state, t) {
     const [rx, ry] = toMap(x, y);
     g.fillText(name, rx, ry);
   }
-  // Towns.
+  // Towns. A town that shares its name and spot with a waybell (Ferry
+  // Dock, Ember Forge, Dune Caravanserai) is labelled once, by the
+  // bell below, so the map never prints the same name twice.
   g.font = "bold 14.5px Georgia, serif";
   for (const town of TOWNS) {
     const [tx, ty] = toMap(town.x, town.y);
     g.fillStyle = "#c94f3d";
     g.fillRect(tx - 5, ty - 5, 10, 10);
     g.strokeStyle = "#fff"; g.lineWidth = 1.6; g.strokeRect(tx - 5, ty - 5, 10, 10);
-    g.fillStyle = INK;
-    g.fillText(town.name, tx, ty - 12);
+    const bellHere = BELLS.some((b) => b.name.replace(" Bell", "") === town.name);
+    if (!bellHere) {
+      g.fillStyle = INK;
+      g.fillText(town.name, tx, ty - 12);
+    }
   }
   // Bells with names; rung bells glow gold.
   g.font = "bold 13px Georgia, serif";
@@ -419,9 +424,13 @@ export function drawFullMap(g, state, t) {
   g.font = "bold 13px Georgia, serif";
   g.fillText("You", px, py - 16);
   g.restore();
-  // Title and footer.
-  g.fillStyle = INK;
+  // Title and footer. The title sits on the darkened world above the
+  // parchment, so it is lettered in lantern gold with a soft shadow
+  // to stay readable against it.
   g.font = "bold 27px Georgia, serif"; g.textAlign = "center";
+  g.fillStyle = "rgba(20,16,10,.85)";
+  g.fillText("✦  Lantern Vale  ✦", VIEW_W / 2 + 2, my - 20);
+  g.fillStyle = "#ffe9a8";
   g.fillText("✦  Lantern Vale  ✦", VIEW_W / 2, my - 22);
   panel(g, VIEW_W / 2 - 520, VIEW_H - 52, 1040, 38, 0.92);
   g.font = "14.5px Georgia, serif";

@@ -350,16 +350,6 @@ function draw() {
           face: n.face, phase: n.phase, moving: n.moving,
           color: n.color, hood: n.color, swing: 0,
         });
-        // Name tag when close.
-        if (dist(state.player.x, state.player.y, n.x, n.y) < 300 || shotName === "town") {
-          g.font = "bold 14px Georgia, serif";
-          g.textAlign = "center";
-          const w = g.measureText(n.name).width + 18;
-          g.fillStyle = "rgba(38,30,20,.72)";
-          g.beginPath(); g.roundRect(n.x - w / 2, n.y - 116, w, 24, 8); g.fill();
-          g.fillStyle = "#ffe9a8";
-          g.fillText(n.name, n.x, n.y - 99);
-        }
       },
     });
   }
@@ -410,6 +400,20 @@ function draw() {
   });
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
+
+  // NPC name tags ride on top of the painter's sort, so a bell tower
+  // or roof in front never clips a name in half.
+  for (const n of state.npcs) {
+    if (!onScreen(n.x, n.y, cx, cy)) continue;
+    if (dist(state.player.x, state.player.y, n.x, n.y) >= 300 && shotName !== "town") continue;
+    g.font = "bold 14px Georgia, serif";
+    g.textAlign = "center";
+    const w = g.measureText(n.name).width + 18;
+    g.fillStyle = "rgba(38,30,20,.72)";
+    g.beginPath(); g.roundRect(n.x - w / 2, n.y - 116, w, 24, 8); g.fill();
+    g.fillStyle = "#ffe9a8";
+    g.fillText(n.name, n.x, n.y - 99);
+  }
 
   // Bell rings, particles, floaters.
   for (const r of state.rings) {

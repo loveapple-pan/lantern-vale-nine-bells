@@ -326,10 +326,21 @@ function landmark(g, o, t, night) {
       g.beginPath(); g.moveTo(o.x + dx + 20, o.y - 58); g.lineTo(o.x + dx - 20, o.y); g.stroke();
     }
   } else if (o.kind === "jetty") {
+    // One continuous plank deck on posts sunk in the water, so the
+    // jetty reads as a dock you can step onto, not floating crates.
+    g.fillStyle = "rgba(30,40,25,.25)";
+    g.beginPath(); g.ellipse(o.x, o.y + 26, 108, 14, 0, 0, 7); g.fill();
+    g.fillStyle = "#6e5238";
+    for (const dx of [-92, -46, 0, 46, 92]) g.fillRect(o.x + dx - 5, o.y + 6, 10, 30);
     g.fillStyle = "#8a6a4a";
-    for (let i = 0; i < 7; i++) g.fillRect(o.x - 90 + i * 28, o.y - 16, 24, 34);
+    g.fillRect(o.x - 104, o.y - 18, 208, 30);
     g.fillStyle = "#75573c";
-    for (const dx of [-84, -28, 28, 84]) { g.beginPath(); g.arc(o.x + dx, o.y + 22, 7, 0, 7); g.fill(); }
+    for (let i = 0; i < 8; i++) g.fillRect(o.x - 104 + i * 26, o.y - 18, 3, 30);
+    g.fillRect(o.x - 104, o.y + 8, 208, 4);
+    g.fillStyle = "#9a7a52";
+    g.fillRect(o.x - 104, o.y - 22, 208, 5);
+    g.fillStyle = "#5d4028";
+    for (const dx of [-96, 96]) { g.beginPath(); g.arc(o.x + dx, o.y - 26, 6, 0, 7); g.fill(); }
   }
 }
 
