@@ -124,12 +124,12 @@ export function paintTerrain() {
       g.stroke();
     }
   }
-  // Town plazas.
+  // Town plazas: a broad dirt common the houses stand back from.
   for (const t of TOWNS) {
     g.fillStyle = "#d9c491";
-    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.62 * scale, t.r * 0.5 * scale, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.8 * scale, t.r * 0.64 * scale, 0, 0, 7); g.fill();
     g.strokeStyle = "rgba(140,110,70,.45)"; g.lineWidth = 3;
-    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.62 * scale, t.r * 0.5 * scale, 0, 0, 7); g.stroke();
+    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.8 * scale, t.r * 0.64 * scale, 0, 0, 7); g.stroke();
   }
   // The volcano cone and its lava seams.
   const vg = g.createRadialGradient(VOLCANO.x * scale, VOLCANO.y * scale, 10, VOLCANO.x * scale, VOLCANO.y * scale, VOLCANO.r * scale);
@@ -191,23 +191,48 @@ export function plantWorld() {
     if (b === "meadow" || b === "forest") add(rng() < 0.5 ? "flowers" : "grass", x, y);
     else if (b === "coast") add("grass", x, y);
   }
-  // Houses ring each town plaza; a well and lanterns at the centre.
+  // Houses stand back from each plaza in two staggered rings, with
+  // streets and yards between them: alternating inner/outer radius,
+  // a hard minimum spacing, and clear of roads, bells, the market
+  // stall and landmark buildings. A well and lanterns at the centre.
+  const clearPoints = [[900, 2180], [2050, 2720], [4470, 1090], [1130, 2150]]; // stable, jetty, forge, paddock gate
+  const placedHouses = [];
   for (const t of TOWNS) {
-    const n = t.id === "lanternbrook" ? 11 : 7;
+    const n = t.id === "lanternbrook" ? 9 : 6;
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + rng() * 0.35;
-      const r = t.r * (0.52 + rng() * 0.3);
-      const x = t.x + Math.cos(a) * r, y = t.y + Math.sin(a) * r * 0.82;
-      if (isWater(x, y)) continue;
-      add("house", x, y, { roof: t.roof, w: 74 + rng() * 40, h: 58 + rng() * 26 });
+      const base = (i / n) * Math.PI * 2 + 0.22 + (rng() - 0.5) * 0.14;
+      const r = t.r * ((i % 2 ? 0.98 : 0.72) + rng() * 0.1);
+      for (let attempt = 0; attempt < 24; attempt++) {
+        // Swing either way around the base angle, then try a nearer
+        // and a farther ring, before giving the plot up as a street.
+        const off = ((attempt % 8) + 1) * 0.13 * (attempt % 2 ? 1 : -1);
+        const rr = r * [1, 0.86, 1.14][Math.floor(attempt / 8)];
+        const a = base + (attempt ? off : 0);
+        const x = t.x + Math.cos(a) * rr, y = t.y + Math.sin(a) * rr * 0.82;
+        if (isWater(x, y) || nearRoadOrWater(x, y, 80)) continue;
+        if (BELLS.some((b) => dist(x, y, b.x, b.y) < 120)) continue;
+        if (clearPoints.some(([cx, cy]) => dist(x, y, cx, cy) < 125)) continue;
+        if (dist(x, y, t.x + 128, t.y + 96) < 108 || dist(x, y, t.x + 64, t.y + 58) < 108) continue;
+        if (placedHouses.some((h) => dist(x, y, h.x, h.y) < 148)) continue;
+        placedHouses.push({ x, y });
+        add("house", x, y, { s: 1, roof: t.roof, w: 64 + rng() * 34, h: 50 + rng() * 34 });
+        break;
+      }
     }
-    add("well", t.x + 40, t.y + 26);
+    add("well", t.x + 64, t.y + 58, { s: 1 });
     add("stall", t.x + 128, t.y + 96, { roof: t.roof });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      add("lamp", t.x + Math.cos(a) * t.r * 0.42, t.y + Math.sin(a) * t.r * 0.34);
+      add("lamp", t.x + Math.cos(a) * t.r * 0.52, t.y + Math.sin(a) * t.r * 0.42);
     }
-    add("signpost", t.x + t.r * 0.55, t.y + 60, { label: t.name });
+    // Towns that share a bell already get that bell's signpost.
+    if (t.id === "lanternbrook") add("signpost", t.x + t.r * 0.55, t.y + 60, { label: t.name });
+  }
+  // Yards: no tree or rock grows through a roof.
+  const yardKinds = new Set(["pine", "oak", "bush", "rock", "cactus", "deadTree", "flowers", "grass"]);
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i];
+    if (yardKinds.has(o.kind) && placedHouses.some((h) => dist(o.x, o.y, h.x, h.y) < 92)) objects.splice(i, 1);
   }
   // Lanterns along the roads: the route home, lit.
   roadSamples.forEach(([x, y], i) => { if (i % 7 === 3) add("lamp", x + 34, y - 20); });
@@ -224,7 +249,7 @@ export function plantWorld() {
   add("shrine", 3920, 440);
   add("forge", 4470, 1090);
   add("jetty", 2050, 2720);
-  add("stable", 900, 2180);
+  add("stable", 900, 2180, { s: 1 });
   // Fences around the stable paddock.
   for (let x = 800; x <= 1040; x += 40) { add("fence", x, 2058); add("fence", x, 2230); }
 

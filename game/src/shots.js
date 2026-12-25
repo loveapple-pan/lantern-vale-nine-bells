@@ -19,7 +19,7 @@ export function applyShot(state, name) {
     // Lanternbrook plaza at golden hour, mid-conversation with Mira.
     p.x = 735; p.y = 2035; p.face = -1; p.angle = Math.PI;
     p.mode = "foot"; p.gold = 54; p.level = 2;
-    state.horse.x = 910; state.horse.y = 2140;
+    state.horse.x = 965; state.horse.y = 2125;
     state.quest.rung = new Set(["windmill"]);
     state.quest.shards = 4; state.quest.herbs = 6;
     state.timeOfDay = 0.62;

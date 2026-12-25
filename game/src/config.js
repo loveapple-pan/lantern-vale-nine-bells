@@ -8,7 +8,7 @@ export const WORLD_H = 3800;
 export const SEED = 20261224;
 
 export const START = { x: 760, y: 2050 };          // Lanternbrook gate
-export const HORSE_START = { x: 880, y: 2130 };    // the stable paddock
+export const HORSE_START = { x: 965, y: 2115 };    // the stable paddock
 export const BOAT_START = { x: 2050, y: 2720 };    // Ferry Dock jetty
 
 // The nine waybells: ring every one, then bring the last echo home.
