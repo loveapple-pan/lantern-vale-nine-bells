@@ -1,19 +1,20 @@
 // Living things: the traveler, Biscuit the horse, the ferry boat,
 // townsfolk with somewhere to be, and the vale's less friendly residents.
 
-import { WORLD_W, WORLD_H, START, HORSE_START, BOAT_START, NPCS, ENEMY_TYPES, BELLS } from "./config.js";
+import { WORLD_W, WORLD_H, START, HORSE_START, BOAT_START, NPCS, ENEMY_TYPES, BELLS, HOMESTEAD } from "./config.js";
+import { bonuses, horseOf, ensurePlayer, unlock, checkTitles } from "./progression.js";
 import { isWater, biomeAt, SOLID_KINDS, SOLID_RADIUS } from "./world.js";
 import { makeRng, clamp, dist } from "./random.js";
 import { sfx } from "./audio.js";
 
 export function createPlayer() {
-  return {
+  return ensurePlayer({
     x: START.x, y: START.y, vx: 0, vy: 0, face: 1, angle: 0,
     hearts: 5, maxHearts: 5, stamina: 100, gold: 24, potions: 1,
     level: 1, xp: 0, xpNext: 60, sword: 1, boots: false, saddle: false,
     mode: "foot", // foot | horse | boat
     walkPhase: 0, swing: 0, swingCd: 0, hurtCd: 0, dead: 0,
-  };
+  });
 }
 
 export function createHorse() {
@@ -73,6 +74,21 @@ export function collide(state, e, radius, canSwim) {
     e.x -= e.vx * 0.05; e.y -= e.vy * 0.05;
     if (isWater(e.x, e.y)) { e.x -= e.vx * 0.12; e.y -= e.vy * 0.12; }
   }
+  if (state.prog) {
+    const built = state.prog.homestead.built;
+    const spots = [[-165, -78, built.cottage], [185, -105, built.barn], [205, 88, built.workshop]];
+    for (const [dx, dy, lvl] of spots) {
+      if (!lvl) continue;
+      const bx = HOMESTEAD.x + dx, by = HOMESTEAD.y + dy + 30;
+      const ddx = e.x - bx, ddy = e.y - by;
+      const rr = 62 + radius, d2 = ddx * ddx + ddy * ddy;
+      if (d2 < rr * rr && d2 > 0.01) {
+        const d = Math.sqrt(d2);
+        e.x = bx + (ddx / d) * rr;
+        e.y = by + (ddy / d) * rr * 0.82;
+      }
+    }
+  }
   for (const o of state.world.objects) {
     if (!SOLID_KINDS.has(o.kind)) continue;
     const dx = e.x - o.x, dy = e.y - o.y;
@@ -96,15 +112,19 @@ export function updatePlayer(state, dt, move, sprint) {
 
   const onHorse = p.mode === "horse";
   const onBoat = p.mode === "boat";
+  const b = bonuses(state);
   let speed = onBoat ? 235 : onHorse ? 330 : 218;
   if (p.boots && !onHorse && !onBoat) speed *= 1.18;
   if (p.saddle && onHorse) speed *= 1.22;
+  if (!onBoat) speed *= b.speed * b.weatherSpeed;
+  if (onHorse) speed *= horseOf(state).speed * b.horseSpeed;
+  if (p.boostT > 0) speed *= 1.55;
   const wantSprint = sprint && move.moving && p.stamina > 1 && !onBoat;
   if (wantSprint) {
     speed *= onHorse ? 1.55 : 1.5;
     p.stamina = Math.max(0, p.stamina - dt * (onHorse ? 13 : 26));
   } else {
-    p.stamina = Math.min(100, p.stamina + dt * 17);
+    p.stamina = Math.min(100, p.stamina + dt * 17 * b.stamina);
   }
   const accel = onBoat ? 2.2 : 9;
   p.vx += (move.x * speed - p.vx) * Math.min(1, dt * accel);
@@ -117,7 +137,7 @@ export function updatePlayer(state, dt, move, sprint) {
     if (Math.abs(move.x) > 0.2) p.face = move.x > 0 ? 1 : -1;
     p.walkPhase += dt * spd * (onHorse ? 0.055 : 0.075);
   }
-  collide(state, p, onHorse ? 26 : 16, onBoat);
+  collide(state, p, onHorse ? 26 : 16, onBoat || p.dashT > 0); // Wind Leap skims shallows
   if (onBoat && !isWater(p.x, p.y)) {
     // The boat noses onto the bank and stops; step ashore with F.
     p.x -= p.vx * dt * 1.4; p.y -= p.vy * dt * 1.4;
@@ -149,6 +169,9 @@ export function swingSword(state) {
   if (p.swingCd > 0 || p.mode === "boat" || p.dead > 0) return;
   p.swing = 1; p.swingCd = 0.38;
   sfx.swing();
+  const b = bonuses(state);
+  p.durability = Math.max(0, p.durability - 0.7 * b.wear);
+  gatherMaterials(state);
   const reach = 92;
   for (const e of state.enemies) {
     if (e.dead) continue;
@@ -158,7 +181,25 @@ export function swingSword(state) {
     let diff = Math.abs(ang - p.angle);
     if (diff > Math.PI) diff = Math.PI * 2 - diff;
     if (diff > 1.25 && d > 46) continue;
-    hurtEnemy(state, e, p.sword + (p.mode === "horse" ? 1 : 0), ang);
+    hurtEnemy(state, e, Math.max(1, p.sword + b.dmg + (p.mode === "horse" ? 1 : 0) - (p.durability <= 0 ? 1 : 0)), ang);
+  }
+}
+
+// Swinging at trees and rocks gathers homestead materials.
+function gatherMaterials(state) {
+  const p = state.player;
+  if (p.gatherCd > 0 || p.mode !== "foot") return;
+  for (const o of state.world.objects) {
+    if (dist(p.x, p.y, o.x, o.y) > 96) continue;
+    let mat = null;
+    if (o.kind === "pine" || o.kind === "oak" || o.kind === "deadTree") mat = "wood";
+    else if (o.kind === "rock") mat = "stone";
+    if (!mat) continue;
+    p.gatherCd = 0.9;
+    p.materials[mat] += 1;
+    addFloater(state, o.x, o.y - 70, `+1 ${mat === "wood" ? "Wood" : "Stone"}`, "#d8c8a8");
+    spawnParticles(state, o.x, o.y - 40, 6, mat === "wood" ? "#a87f52" : "#a7adb5");
+    return;
   }
 }
 
@@ -172,19 +213,27 @@ export function hurtEnemy(state, e, dmg, angle) {
   if (e.hp <= 0 && !e.dead) {
     e.dead = true; e.respawn = 55;
     const t = ENEMY_TYPES[e.type];
-    const gold = t.gold[0] + Math.floor(Math.random() * (t.gold[1] - t.gold[0] + 1));
+    const gold = Math.round((t.gold[0] + Math.floor(Math.random() * (t.gold[1] - t.gold[0] + 1))) * bonuses(state).gold);
     state.player.gold += gold;
     gainXp(state, t.xp);
     state.stats.defeated++;
     addFloater(state, e.x, e.y - 44, `+${gold} gold`, "#ffd23e");
     spawnParticles(state, e.x, e.y - 10, 16, t.color);
+    // Materials and the vale's gifts: imps drop the smith's apron,
+    // ten victories earn the warhorse, foes shed building supplies.
+    const m = state.player.materials;
+    if (e.type === "imp") { m.iron += 1; unlock(state, "outfit", "ember"); }
+    else if (e.type === "yeti") { m.stone += 2; }
+    else if (Math.random() < 0.4) m[Math.random() < 0.5 ? "wood" : "stone"] += 1;
+    if (state.stats.defeated >= 10) unlock(state, "horse", "ember");
+    checkTitles(state);
     sfx.coin();
   }
 }
 
 export function gainXp(state, xp) {
   const p = state.player;
-  p.xp += xp;
+  p.xp += Math.round(xp * bonuses(state).xp);
   while (p.xp >= p.xpNext) {
     p.xp -= p.xpNext;
     p.level++;
@@ -199,6 +248,16 @@ export function gainXp(state, xp) {
 export function hurtPlayer(state, dmg, fromX, fromY) {
   const p = state.player;
   if (p.hurtCd > 0 || p.dead > 0) return;
+  if (p.armor >= 1) { // armor from outfit, class and title absorbs the blow
+    p.armor -= 1;
+    addFloater(state, p.x, p.y - 84, "🛡 armor held!", "#bfe8ff");
+    p.hurtCd = 0.9;
+    const aa = Math.atan2(p.y - fromY, p.x - fromX);
+    p.vx += Math.cos(aa) * 220; p.vy += Math.sin(aa) * 220;
+    sfx.hit();
+    return;
+  }
+  p.durability = Math.max(0, p.durability - 1.5 * bonuses(state).wear);
   p.hearts -= dmg;
   p.hurtCd = 0.9;
   const a = Math.atan2(p.y - fromY, p.x - fromX);
@@ -228,11 +287,12 @@ export function updateEnemies(state, dt) {
       continue;
     }
     e.hurt = Math.max(0, e.hurt - dt);
+    e.slowT = Math.max(0, (e.slowT || 0) - dt);
     e.phase += dt * 6;
     const t = ENEMY_TYPES[e.type];
     const d = dist(p.x, p.y, e.x, e.y);
-    let tx = e.tx, ty = e.ty, speed = t.speed * 0.35;
-    if (d < 330 && p.dead <= 0) { tx = p.x; ty = p.y; speed = t.speed; }
+    let tx = e.tx, ty = e.ty, speed = t.speed * 0.35 * (e.slowT > 0 ? 0.4 : 1);
+    if (d < 330 && p.dead <= 0) { tx = p.x; ty = p.y; speed = t.speed * (e.slowT > 0 ? 0.4 : 1); }
     else {
       e.wander -= dt;
       if (e.wander <= 0) {

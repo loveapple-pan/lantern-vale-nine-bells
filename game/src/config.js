@@ -10,6 +10,7 @@ export const SEED = 20261224;
 export const START = { x: 760, y: 2050 };          // Lanternbrook gate
 export const HORSE_START = { x: 965, y: 2115 };    // the stable paddock
 export const BOAT_START = { x: 2050, y: 2720 };    // Ferry Dock jetty
+export const HOMESTEAD = { x: 1150, y: 2380 };    // your plot south-east of Lanternbrook
 
 // The nine waybells: ring every one, then bring the last echo home.
 export const BELLS = [
@@ -95,6 +96,10 @@ export const SHOP = [
   { id: "sword", name: "Ember-edged Sword", price: 110, desc: "Sword hits land 1 harder." },
   { id: "saddle", name: "Swift Saddle", price: 90, desc: "Biscuit gallops 22% faster." },
   { id: "heart", name: "Heart Lantern", price: 140, desc: "Carry one more heart, always lit." },
+  { id: "outfit-knight", name: "Lantern Knight Plate (outfit)", price: 120, desc: "Armor and plume. Wear it with C." },
+  { id: "outfit-dune", name: "Dune Dancer Silks (outfit)", price: 90, desc: "Gold loves silk. Wear it with C." },
+  { id: "wood", name: "Timber Bundle ×6", price: 24, desc: "Homestead building wood." },
+  { id: "stone", name: "Quarried Stone ×6", price: 30, desc: "Homestead building stone." },
 ];
 
 export const ENEMY_TYPES = {
@@ -107,12 +112,12 @@ export const ENEMY_TYPES = {
 
 export const CONTROLS = [
   ["WASD / Arrows", "walk · steer horse & boat"],
-  ["Shift", "sprint / gallop (stamina)"],
-  ["E", "talk · ring a waybell · open chest · shop"],
-  ["J / Mouse click", "sword swing"],
+  ["Shift / Space", "sprint · horse skill"],
+  ["E", "talk · ring · chest · shop · homestead"],
+  ["J / Mouse click", "sword swing · chop wood & stone"],
   ["F", "mount horse · board boat · dismount"],
-  ["M", "parchment map of the vale"],
-  ["Q", "drink a mending potion"],
-  ["1–9 on map", "fast-travel to a rung bell"],
-  ["Esc", "close map / dialogue"],
+  ["M", "parchment map · 1–9 fast-travel"],
+  ["C / H", "outfits·horses·class·titles / homestead"],
+  ["R / Q / G", "class skill · potion · eat & use items"],
+  ["Esc", "close panels, map and dialogue"],
 ];

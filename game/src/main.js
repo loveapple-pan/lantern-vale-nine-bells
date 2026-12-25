@@ -6,7 +6,7 @@ import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, SHOP, BELLS } from "./config.js";
 import { paintTerrain, plantWorld, isWater } from "./world.js";
 import {
   createPlayer, createHorse, createBoat, createNpcs, createEnemies,
-  updatePlayer, updateEnemies, updateNpcs, swingSword, spawnParticles,
+  updatePlayer, updateEnemies, updateNpcs, swingSword, spawnParticles, hurtEnemy,
 } from "./entities.js";
 import { createQuestState, findInteraction, doInteraction, buyItem, collectPickups } from "./quests.js";
 import {
@@ -17,6 +17,11 @@ import { drawHud, drawFullMap, drawDialogue, drawShop, drawBanner, drawTitle } f
 import { installInput, moveVector, sprinting, wasPressed, keys, mouse, endFrame } from "./input.js";
 import { startAudio, sfx } from "./audio.js";
 import { applyShot } from "./shots.js";
+import {
+  createProgression, ensurePlayer, updateSystems, useClassSkill, useHorseSkill,
+  eatFood, panelItems, drawPanel, drawWeather, drawHomestead, outfitOf, horseOf,
+  titleOf, bonuses,
+} from "./progression.js";
 import { clamp, dist } from "./random.js";
 
 const canvas = document.getElementById("game");
@@ -36,12 +41,14 @@ function freshState() {
     npcs: createNpcs(),
     enemies: createEnemies(),
     quest: createQuestState(),
+    prog: createProgression(),
+    panel: null,
     particles: [], floaters: [], rings: [],
     banner: null, dialogue: null, shop: null, shopItems: SHOP,
     mapOpen: false, interaction: null,
     timeOfDay: 0.34, shake: 0, t: 0,
     camera: { x: 0, y: 0 }, cameraSnap: true,
-    stats: { defeated: 0, distance: 0, bells: 0 },
+    stats: { defeated: 0, distance: 0, bells: 0, harvested: 0, crafted: 0, built: 0 },
     hasSave: Boolean(localStorage.getItem(SAVE_KEY)),
     birds: Array.from({ length: 14 }, (_, i) => ({
       x: Math.random() * WORLD_W, y: Math.random() * WORLD_H,
@@ -62,7 +69,12 @@ function saveGame() {
   const data = {
     player: { x: p.x, y: p.y, hearts: p.hearts, maxHearts: p.maxHearts, gold: p.gold,
       potions: p.potions, level: p.level, xp: p.xp, xpNext: p.xpNext,
-      sword: p.sword, boots: p.boots, saddle: p.saddle },
+      sword: p.sword, boots: p.boots, saddle: p.saddle,
+      mp: p.mp, maxMp: p.maxMp, armor: p.armor, outfit: p.outfit,
+      outfitsOwned: p.outfitsOwned, horseId: p.horseId, horsesOwned: p.horsesOwned,
+      classId: p.classId, titleId: p.titleId, titlesOwned: p.titlesOwned,
+      durability: p.durability, materials: p.materials,
+      food: p.food, tonics: p.tonics, kits: p.kits },
     rung: [...state.quest.rung],
     shards: state.quest.shards, herbs: state.quest.herbs,
     herbsDelivered: state.quest.herbsDelivered, finished: state.quest.finished,
@@ -70,6 +82,8 @@ function saveGame() {
     takenHerbs: state.world.herbs.map((h) => h.taken),
     openedChests: state.world.chests.map((c) => c.opened),
     stats: state.stats,
+    prog: state.prog,
+    timeOfDay: state.timeOfDay,
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* private mode */ }
 }
@@ -80,7 +94,10 @@ function loadGame() {
     if (!raw) return false;
     const d = JSON.parse(raw);
     Object.assign(state.player, d.player);
+    ensurePlayer(state.player);
     state.player.mode = "foot";
+    if (d.prog) state.prog = d.prog;
+    if (typeof d.timeOfDay === "number") state.timeOfDay = d.timeOfDay;
     state.quest.rung = new Set(d.rung);
     state.quest.shards = d.shards; state.quest.herbs = d.herbs;
     state.quest.herbsDelivered = d.herbsDelivered;
@@ -161,7 +178,27 @@ function update(dt) {
     return;
   }
 
-  // Overlays first: map, dialogue, shop pause the world.
+  updateSystems(state, dt);
+
+  // Overlays first: panels, map, dialogue, shop pause the world.
+  if (state.panel) {
+    const items = panelItems(state);
+    const selectable = items.map((it, i) => (it.header ? -1 : i)).filter((i) => i >= 0);
+    const moveSel = (dir) => {
+      let idx = selectable.indexOf(state.panel.index);
+      idx = (idx + dir + selectable.length) % selectable.length;
+      state.panel.index = selectable[idx];
+    };
+    if (wasPressed("w") || wasPressed("arrowup")) moveSel(-1);
+    if (wasPressed("s") || wasPressed("arrowdown")) moveSel(1);
+    if (wasPressed("e") || wasPressed("enter")) {
+      const item = items[state.panel.index];
+      if (item && !item.disabled && item.action) item.action();
+      else if (item && item.disabled) sfx.talk();
+    }
+    if (wasPressed("escape") || wasPressed("c") || wasPressed("h")) state.panel = null;
+    return;
+  }
   if (state.mapOpen) {
     if (wasPressed("m") || wasPressed("escape")) state.mapOpen = false;
     for (let i = 1; i <= 9; i++) {
@@ -205,6 +242,8 @@ function update(dt) {
   }
 
   if (wasPressed("m")) { state.mapOpen = true; return; }
+  if (wasPressed("c")) { state.panel = { kind: "character", index: 1 }; return; }
+  if (wasPressed("h")) { state.panel = { kind: "homestead", index: 1 }; return; }
 
   const move = moveVector();
   updatePlayer(state, dt, move, sprinting());
@@ -226,6 +265,20 @@ function update(dt) {
   }
   if (wasPressed("f")) toggleMount();
   if (wasPressed("q")) drinkPotion();
+  if (wasPressed("r")) useClassSkill(state);
+  if (wasPressed(" ")) useHorseSkill(state);
+  if (wasPressed("g")) eatFood(state);
+  // War Charge tramples foes it rides through.
+  if (state.player.chargeT > 0) {
+    for (const e of state.enemies) {
+      if (e.dead || e.chargeHit) continue;
+      if (dist(state.player.x, state.player.y, e.x, e.y) < 84) {
+        e.chargeHit = true;
+        setTimeout(() => { e.chargeHit = false; }, 900);
+        hurtEnemy(state, e, 3, state.player.angle);
+      }
+    }
+  }
   if (wasPressed("enter")) startAudio();
 
   state.saveTimer = (state.saveTimer || 0) + dt;
@@ -271,7 +324,7 @@ function toggleMount() {
     p.mode = "horse";
     p.x = state.horse.x; p.y = state.horse.y;
     sfx.neigh();
-    state.banner = { title: "Biscuit, away!", sub: "Hold Shift to gallop. F to dismount.", t: 2.2 };
+    state.banner = { title: `${horseOf(state).name}, away!`, sub: `Shift gallops · Space: ${horseOf(state).skill} · F dismounts.`, t: 2.4 };
   } else if (nearBoat) {
     p.mode = "boat";
     p.x = state.boat.x; p.y = state.boat.y;
@@ -335,6 +388,7 @@ function draw() {
 
   // Painter's sort: scenery, chests, people, foes by their feet.
   const drawables = [];
+  drawables.push({ y: 2380 - 240, fn: () => drawHomestead(g, state, t, night) });
   for (const o of state.world.objects) {
     if (onScreen(o.x, o.y, cx, cy, 340)) drawables.push({ y: o.y, fn: () => drawObject(g, o, state, t, night) });
   }
@@ -359,7 +413,7 @@ function draw() {
   }
   const p = state.player;
   if (p.mode !== "horse") {
-    drawables.push({ y: state.horse.y, fn: () => drawHorse(g, state.horse, false) });
+    drawables.push({ y: state.horse.y, fn: () => drawHorse(g, state.horse, false, horseOf(state)) });
   }
   if (p.mode !== "boat") {
     drawables.push({ y: state.boat.y, fn: () => drawBoat(g, state.boat, t) });
@@ -368,25 +422,37 @@ function draw() {
     y: p.y + 2,
     fn: () => {
       if (p.mode === "horse") {
-        drawHorse(g, state.horse, true);
+        drawHorse(g, state.horse, true, horseOf(state));
         drawPerson(g, p.x, p.y - 58, {
           face: p.face, phase: p.walkPhase, moving: false,
-          color: "#3f7d8c", hood: "#2e5d6e", swing: p.swing > 0 ? p.swing : 0,
+          outfit: outfitOf(state), swing: p.swing > 0 ? p.swing : 0,
           hurt: p.hurtCd > 0.55,
         });
       } else if (p.mode === "boat") {
         drawBoat(g, state.boat, t);
         drawPerson(g, p.x - 14, p.y - 6, {
           face: p.face, phase: p.walkPhase, moving: false,
-          color: "#3f7d8c", hood: "#2e5d6e", swing: 0, hurt: p.hurtCd > 0.55,
+          outfit: outfitOf(state), swing: 0, hurt: p.hurtCd > 0.55,
         });
       } else {
         const moving = Math.hypot(p.vx, p.vy) > 26;
         drawPerson(g, p.x, p.y, {
           face: p.face, phase: p.walkPhase, moving,
-          color: "#3f7d8c", hood: "#2e5d6e",
+          outfit: outfitOf(state),
           swing: p.swing > 0 ? p.swing : 0, hurt: p.hurtCd > 0.55,
         });
+      }
+      // Worn title rides above the traveler.
+      const worn = titleOf(state);
+      if (worn) {
+        const ty = p.y - (p.mode === "horse" ? 176 : 118);
+        g.font = "bold 13.5px Georgia, serif";
+        g.textAlign = "center";
+        const tw = g.measureText(`🏅 ${worn.name}`).width + 20;
+        g.fillStyle = "rgba(38,30,20,.72)";
+        g.beginPath(); g.roundRect(p.x - tw / 2, ty - 15, tw, 23, 8); g.fill();
+        g.fillStyle = "#ffd23e";
+        g.fillText(`🏅 ${worn.name}`, p.x, ty + 1);
       }
       // Traveler's lantern glow.
       if (night > 0.12) {
@@ -464,6 +530,7 @@ function draw() {
 
   // Day / dusk / night wash, plus stars and a low sun or moon.
   drawSkyWash(night);
+  drawWeather(g, state, t);
 
   if (state.screen === "title") {
     drawTitle(g, state, t);
@@ -474,6 +541,7 @@ function draw() {
   if (state.mapOpen) drawFullMap(g, state, t);
   drawDialogue(g, state);
   drawShop(g, state);
+  drawPanel(g, state);
   if (state.player.dead > 0) {
     g.fillStyle = `rgba(20,16,24,${clamp(1 - state.player.dead / 2.6, 0, 0.75)})`;
     g.fillRect(0, 0, VIEW_W, VIEW_H);

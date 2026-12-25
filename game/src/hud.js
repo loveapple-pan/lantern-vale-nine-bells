@@ -1,7 +1,8 @@
 // Everything the traveler reads: hearts, quest tracker, compass,
 // minimap with the dotted route, the parchment map, dialogue and shop.
 
-import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, BELLS, TOWNS, ROADS, RIVER, LAKE, CONTROLS } from "./config.js";
+import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, BELLS, TOWNS, ROADS, RIVER, LAKE, CONTROLS, HOMESTEAD } from "./config.js";
+import { phaseName, clockText, WEATHER_LABEL, classOf, titleOf, horseOf, outfitOf, bonuses } from "./progression.js";
 import { clamp, dist } from "./random.js";
 import { currentObjective, bellsRung } from "./quests.js";
 import { biomeAt } from "./world.js";
@@ -35,41 +36,55 @@ function heart(g, x, y, s, filled) {
 export function drawHud(g, state, t) {
   const p = state.player;
   // Hearts, stamina, level.
-  panel(g, 16, 14, 252, 74);
-  for (let i = 0; i < p.maxHearts; i++) heart(g, 42 + i * 31, 42, 1.25, i < p.hearts);
+  panel(g, 16, 14, 252, 92);
+  for (let i = 0; i < p.maxHearts; i++) heart(g, 42 + i * 31, 40, 1.25, i < p.hearts);
+  const maxArmor = bonuses(state).armor;
+  g.font = "bold 14px Georgia, serif"; g.textAlign = "left";
+  for (let i = 0; i < maxArmor; i++) {
+    g.fillStyle = i < Math.floor(p.armor) ? "#bfe8ff" : "rgba(255,255,255,.25)";
+    g.fillText("🛡", 196 + i * 20, 46);
+  }
   g.fillStyle = "rgba(255,255,255,.18)";
-  g.beginPath(); g.roundRect(28, 62, 160, 9, 5); g.fill();
+  g.beginPath(); g.roundRect(28, 56, 160, 8, 4); g.fill();
   g.fillStyle = p.stamina > 24 ? "#aef29a" : "#ffb03a";
-  g.beginPath(); g.roundRect(28, 62, 160 * (p.stamina / 100), 9, 5); g.fill();
+  g.beginPath(); g.roundRect(28, 56, 160 * (p.stamina / 100), 8, 4); g.fill();
+  g.fillStyle = "rgba(255,255,255,.18)";
+  g.beginPath(); g.roundRect(28, 68, 160, 8, 4); g.fill();
+  g.fillStyle = "#8ad4ff";
+  g.beginPath(); g.roundRect(28, 68, 160 * clamp(p.mp / p.maxMp, 0, 1), 8, 4); g.fill();
   g.fillStyle = "#f4e8c8";
   g.font = "bold 15px Georgia, serif"; g.textAlign = "left";
-  g.fillText(`Lv ${p.level}`, 200, 71);
+  g.fillText(`Lv ${p.level}`, 200, 72);
+  g.font = "bold 13.5px Georgia, serif";
+  g.fillStyle = "#ffe9a8";
+  g.fillText(`${classOf(state).icon} ${classOf(state).name}${titleOf(state) ? ` · ${titleOf(state).name}` : ""}`, 28, 94);
   // XP sliver.
   g.fillStyle = "rgba(255,255,255,.16)";
-  g.fillRect(16, 92, 252, 4);
+  g.fillRect(16, 110, 252, 4);
   g.fillStyle = "#8ad4ff";
-  g.fillRect(16, 92, 252 * clamp(p.xp / p.xpNext, 0, 1), 4);
+  g.fillRect(16, 110, 252 * clamp(p.xp / p.xpNext, 0, 1), 4);
 
   // Purse and collections.
-  panel(g, 16, 104, 252, 40);
+  panel(g, 16, 120, 252, 40);
   g.font = "bold 16px Georgia, serif";
   g.fillStyle = "#ffd23e";
-  g.beginPath(); g.arc(38, 124, 8, 0, 7); g.fill();
+  g.beginPath(); g.arc(38, 140, 8, 0, 7); g.fill();
   g.fillStyle = "#b8862e"; g.font = "bold 11px Georgia, serif"; g.textAlign = "center";
-  g.fillText("G", 38, 128);
+  g.fillText("G", 38, 144);
   g.textAlign = "left"; g.font = "bold 16px Georgia, serif"; g.fillStyle = "#f4e8c8";
-  g.fillText(`${p.gold}`, 52, 130);
+  g.fillText(`${p.gold}`, 52, 146);
   g.fillStyle = "#bfe8ff";
-  g.fillText(`✦ ${state.quest.shards}/30`, 118, 130);
+  g.fillText(`✦ ${state.quest.shards}/30`, 118, 146);
   g.fillStyle = "#c9d8ff";
-  g.fillText(`❀ ${state.quest.herbs}/10`, 192, 130);
+  g.fillText(`❀ ${state.quest.herbs}/10`, 192, 146);
 
   drawQuestTracker(g, state);
   drawCompass(g, state);
+  drawClockWeather(g, state);
   drawMinimap(g, state, t);
 
   // Interaction prompt.
-  if (state.interaction && !state.dialogue && !state.shop && !state.mapOpen) {
+  if (state.interaction && !state.dialogue && !state.shop && !state.mapOpen && !state.panel) {
     const label = state.interaction.label;
     g.font = "bold 17px Georgia, serif";
     const w = g.measureText(label).width + 44;
@@ -80,11 +95,11 @@ export function drawHud(g, state, t) {
   // Mount / boat hint when near either.
   const nearHorse = dist(p.x, p.y, state.horse.x, state.horse.y) < 110;
   const nearBoat = dist(p.x, p.y, state.boat.x, state.boat.y) < 120;
-  if (!state.dialogue && !state.shop && !state.mapOpen) {
+  if (!state.dialogue && !state.shop && !state.mapOpen && !state.panel) {
     let hint = null;
-    if (p.mode === "horse") hint = "F — dismount Biscuit";
+    if (p.mode === "horse") hint = `F — dismount ${horseOf(state).name} · Space — ${horseOf(state).skill}`;
     else if (p.mode === "boat") hint = "F — step ashore";
-    else if (nearHorse) hint = "F — mount Biscuit the horse";
+    else if (nearHorse) hint = `F — mount ${horseOf(state).name} the ${horseOf(state).kind}`;
     else if (nearBoat) hint = "F — board the ferry boat";
     if (hint && !state.interaction) {
       g.font = "bold 16px Georgia, serif";
@@ -97,34 +112,54 @@ export function drawHud(g, state, t) {
   // Controls reminder, bottom-left.
   g.font = "13px Georgia, serif"; g.textAlign = "left";
   g.fillStyle = "rgba(20,16,10,.55)";
-  const hintText = "WASD move · Shift sprint · E interact · J sword · F horse/boat · M map · Q potion";
+  const hintText = "WASD move · E interact · J sword · F horse/boat · M map · C character · H homestead · R skill";
   const hw = g.measureText(hintText).width + 24;
   g.beginPath(); g.roundRect(14, VIEW_H - 40, hw, 28, 8); g.fill();
   g.fillStyle = "rgba(244,232,200,.92)";
   g.fillText(hintText, 26, VIEW_H - 21);
-  // Potions.
+  // Potions, food, materials, durability and skill cooldowns.
   g.textAlign = "right";
-  g.font = "bold 15px Georgia, serif";
-  g.fillStyle = "rgba(20,16,10,.55)";
-  g.beginPath(); g.roundRect(VIEW_W - 150, VIEW_H - 40, 136, 28, 8); g.fill();
+  g.font = "bold 14.5px Georgia, serif";
+  g.fillStyle = "rgba(20,16,10,.6)";
+  g.beginPath(); g.roundRect(VIEW_W - 356, VIEW_H - 76, 342, 62, 9); g.fill();
   g.fillStyle = "#ffb3c8";
-  g.fillText(`🧪 potions × ${p.potions} (Q)`, VIEW_W - 24, VIEW_H - 21);
+  g.fillText(`🧪 ×${p.potions} (Q)   🍲 ×${p.food} 🧴 ×${p.tonics} 🔧 ×${p.kits} (G)`, VIEW_W - 24, VIEW_H - 52);
+  const m = p.materials;
+  g.fillStyle = "#f4e8c8";
+  g.fillText(`🪵${m.wood} 🪨${m.stone} ⛏${m.iron} 🌾${m.wheat} 🎃${m.veg} ❀${m.herb}`, VIEW_W - 24, VIEW_H - 30);
+  g.textAlign = "left";
+  g.font = "bold 13px Georgia, serif";
+  g.fillStyle = p.durability < 25 ? "#ff9a8a" : "rgba(244,232,200,.9)";
+  g.fillText(`⚔ ${Math.round(p.durability)}`, VIEW_W - 348, VIEW_H - 30);
+  g.fillStyle = p.skillCd > 0 ? "rgba(244,232,200,.5)" : "#aef29a";
+  g.fillText(`R ${classOf(state).skill.split(" (")[0]}${p.skillCd > 0 ? ` ${Math.ceil(p.skillCd)}s` : ""}`, VIEW_W - 348, VIEW_H - 52);
+}
+
+function drawClockWeather(g, state) {
+  const cx = VIEW_W / 2;
+  panel(g, cx - 190, 66, 380, 32, 0.78);
+  g.textAlign = "center";
+  g.font = "bold 15px Georgia, serif";
+  g.fillStyle = "#ffe9a8";
+  const phaseIcon = { Dawn: "🌅", Day: "☀", Dusk: "🌇", Night: "🌙" }[phaseName(state.timeOfDay)];
+  g.fillText(`${phaseIcon} ${phaseName(state.timeOfDay)} ${clockText(state.timeOfDay)}   ·   ${WEATHER_LABEL[state.prog.weather.kind]}`,
+    cx, 88);
 }
 
 function drawQuestTracker(g, state) {
   const obj = currentObjective(state);
   const d = Math.round(dist(state.player.x, state.player.y, obj.x, obj.y) / 10);
-  panel(g, 16, 154, 330, 92);
+  panel(g, 16, 168, 330, 92);
   g.textAlign = "left";
   g.fillStyle = "#ffd23e";
   g.font = "bold 13px Georgia, serif";
-  g.fillText("✦ MAIN TASK", 32, 178);
+  g.fillText("✦ MAIN TASK", 32, 192);
   g.fillStyle = "#fff6dd";
   g.font = "bold 19px Georgia, serif";
-  g.fillText(obj.title, 32, 202);
+  g.fillText(obj.title, 32, 216);
   g.fillStyle = "rgba(244,232,200,.85)";
   g.font = "13.5px Georgia, serif";
-  wrapText(g, obj.detail, 32, 222, 300, 17, 2);
+  wrapText(g, obj.detail, 32, 236, 300, 17, 2);
   // Bell pips.
   for (let i = 0; i < 9; i++) {
     const bx = 356 - 0, by = 168 + i * 0;
@@ -133,7 +168,7 @@ function drawQuestTracker(g, state) {
   g.textAlign = "right";
   g.fillStyle = "#ffe9a8";
   g.font = "bold 15px Georgia, serif";
-  g.fillText(state.quest.finished ? "" : `${d} m →`, 332, 178);
+  g.fillText(state.quest.finished ? "" : `${d} m →`, 332, 192);
 }
 
 export function wrapText(g, text, x, y, maxWidth, lineHeight, maxLines = 4) {
@@ -289,6 +324,11 @@ function drawMinimap(g, state, t) {
     g.fillRect(tx - 4, ty - 4, 8, 8);
     g.strokeStyle = "#fff"; g.lineWidth = 1.4; g.strokeRect(tx - 4, ty - 4, 8, 8);
   }
+  const [hx, hy] = toMap(HOMESTEAD.x, HOMESTEAD.y);
+  if (Math.hypot(hx - cx, hy - cy) <= R - 10) {
+    g.font = "15px serif"; g.textAlign = "center";
+    g.fillText("🏡", hx, hy + 5);
+  }
   // Horse and boat markers.
   for (const [mx, my, glyph] of [[state.horse.x, state.horse.y, "🐴"], [state.boat.x, state.boat.y, "⛵"]]) {
     const [px, py] = toMap(mx, my);
@@ -395,6 +435,15 @@ export function drawFullMap(g, state, t) {
     g.fillStyle = INK;
     g.fillText(short, bx, by + 25);
   }
+  const [hmx, hmy] = toMap(HOMESTEAD.x, HOMESTEAD.y);
+  g.font = "17px serif"; g.textAlign = "center";
+  g.fillText("🏡", hmx, hmy + 6);
+  g.font = "bold 12.5px Georgia, serif";
+  g.fillStyle = "rgba(242,227,188,.85)";
+  const hw2 = g.measureText("Your Homestead").width;
+  g.fillRect(hmx - hw2 / 2 - 4, hmy + 10, hw2 + 8, 17);
+  g.fillStyle = INK;
+  g.fillText("Your Homestead", hmx, hmy + 23);
   // Objective star.
   const pulse = 1 + Math.sin(t * 4) * 0.18;
   g.save();
@@ -435,7 +484,7 @@ export function drawFullMap(g, state, t) {
   panel(g, VIEW_W / 2 - 520, VIEW_H - 52, 1040, 38, 0.92);
   g.font = "14.5px Georgia, serif";
   g.fillStyle = "rgba(244,232,200,.95)";
-  g.fillText(`Waybells rung ${bellsRung(state)}/9 · gold bells are rung · red route leads to your task · press 1–9 to fast-travel to a rung bell · M / Esc closes`,
+  g.fillText(`Waybells ${bellsRung(state)}/9 · 🏡 your homestead (H) · 1–9 fast-travel to a rung bell · C outfits/horses/class/titles · M / Esc closes`,
     VIEW_W / 2, VIEW_H - 28);
 }
 
@@ -479,7 +528,7 @@ export function drawShop(g, state) {
   if (!shop) return;
   g.fillStyle = "rgba(16,20,26,.55)";
   g.fillRect(0, 0, VIEW_W, VIEW_H);
-  const x = VIEW_W / 2 - 330, y = 108, w = 660, h = 470;
+  const x = VIEW_W / 2 - 330, y = 58, w = 660, h = 596;
   panel(g, x, y, w, h, 0.96);
   g.textAlign = "center";
   g.fillStyle = "#ffd23e";
@@ -492,13 +541,13 @@ export function drawShop(g, state) {
   g.font = "bold 17px Georgia, serif";
   g.fillText(`Your purse: ${state.player.gold} gold`, VIEW_W / 2, y + 102);
   state.shopItems.forEach((item, i) => {
-    const iy = y + 126 + i * 58;
+    const iy = y + 122 + i * 50;
     const selected = i === shop.index;
     if (selected) {
       g.fillStyle = "rgba(255,210,62,.16)";
-      g.beginPath(); g.roundRect(x + 26, iy - 8, w - 52, 52, 10); g.fill();
+      g.beginPath(); g.roundRect(x + 26, iy - 8, w - 52, 46, 10); g.fill();
       g.strokeStyle = "#ffd23e"; g.lineWidth = 2;
-      g.beginPath(); g.roundRect(x + 26, iy - 8, w - 52, 52, 10); g.stroke();
+      g.beginPath(); g.roundRect(x + 26, iy - 8, w - 52, 46, 10); g.stroke();
     }
     g.textAlign = "left";
     g.fillStyle = "#fff6dd";
@@ -506,7 +555,7 @@ export function drawShop(g, state) {
     g.fillText(`${i + 1}. ${item.name}`, x + 48, iy + 18);
     g.fillStyle = "rgba(244,232,200,.78)";
     g.font = "14px Georgia, serif";
-    g.fillText(item.desc, x + 48, iy + 38);
+    g.fillText(item.desc, x + 48, iy + 35);
     g.textAlign = "right";
     g.fillStyle = state.player.gold >= item.price ? "#ffd23e" : "#ff9a8a";
     g.font = "bold 18px Georgia, serif";
@@ -556,7 +605,7 @@ export function drawTitle(g, state, t) {
   g.shadowBlur = 0; g.shadowOffsetY = 0;
   g.fillStyle = "#ffd98a";
   g.font = "italic bold 27px Georgia, serif";
-  g.fillText("Ring the nine waybells — cross meadow, pinewood, lake, snow and dune", VIEW_W / 2, 258);
+  g.fillText("Ring nine waybells · dress, ride, choose a class · build a homestead", VIEW_W / 2, 258);
   // Bell row.
   for (let i = 0; i < 9; i++) {
     const bx = VIEW_W / 2 + (i - 4) * 52;
@@ -597,5 +646,5 @@ export function drawTitle(g, state, t) {
   g.textAlign = "center";
   g.fillStyle = "rgba(244,232,200,.75)";
   g.font = "italic 15px Georgia, serif";
-  g.fillText("On foot, on Biscuit the horse, or by ferry boat — the route is yours to choose.", VIEW_W / 2, 700);
+  g.fillText("Four horses, six outfits, three classes, seven titles — rain, snow, dawn and dusk over one vale.", VIEW_W / 2, 700);
 }

@@ -113,44 +113,109 @@ function deadTree(g, o) {
 
 function house(g, o, t, night) {
   const w = o.w, h = o.h;
+  const wall = o.wall || "#f0e2c4";
+  const shape = o.shape || "gable";
   shadow(g, o.x, o.y + 6, w * 0.62, 16);
-  g.fillStyle = "#f0e2c4";
+  if (o.stilts) { // Ferry Dock houses stand on posts over the damp
+    g.strokeStyle = "#6e5238"; g.lineWidth = 6; g.lineCap = "round";
+    for (const dx of [-w / 2 + 8, 0, w / 2 - 8]) {
+      g.beginPath(); g.moveTo(o.x + dx, o.y - 14); g.lineTo(o.x + dx, o.y + 8); g.stroke();
+    }
+  }
+  g.fillStyle = wall;
   g.fillRect(o.x - w / 2, o.y - h, w, h);
+  // Timber framing / stone courses so walls do not all read the same.
+  g.strokeStyle = "rgba(122,92,62,.4)"; g.lineWidth = 3;
+  g.strokeRect(o.x - w / 2, o.y - h, w, h);
+  g.beginPath();
+  g.moveTo(o.x - w / 2, o.y - h * 0.52); g.lineTo(o.x + w / 2, o.y - h * 0.52);
+  g.moveTo(o.x - w / 4, o.y - h); g.lineTo(o.x - w / 4, o.y);
+  g.moveTo(o.x + w / 4, o.y - h); g.lineTo(o.x + w / 4, o.y);
+  g.stroke();
   g.fillStyle = "rgba(160,120,80,.35)";
   g.fillRect(o.x - w / 2, o.y - 8, w, 8);
-  // Roof with a ridge and overhang.
+  // Roof: gable, steep, hip, flat adobe or dome, each town its own.
   g.fillStyle = o.roof;
-  g.beginPath();
-  g.moveTo(o.x - w / 2 - 12, o.y - h);
-  g.lineTo(o.x, o.y - h - h * 0.62);
-  g.lineTo(o.x + w / 2 + 12, o.y - h);
-  g.closePath(); g.fill();
-  g.fillStyle = "rgba(255,255,255,.18)";
-  g.beginPath();
-  g.moveTo(o.x, o.y - h - h * 0.62);
-  g.lineTo(o.x + w / 2 + 12, o.y - h);
-  g.lineTo(o.x, o.y - h);
-  g.closePath(); g.fill();
+  if (shape === "flat") {
+    g.fillRect(o.x - w / 2 - 8, o.y - h - 14, w + 16, 16);
+    g.fillStyle = "rgba(255,255,255,.22)";
+    g.fillRect(o.x - w / 2 - 8, o.y - h - 14, w + 16, 5);
+    g.fillStyle = o.roof;
+    g.fillRect(o.x - w / 2 + 6, o.y - h - 30, w * 0.4, 17); // rooftop room
+  } else if (shape === "dome") {
+    g.beginPath(); g.arc(o.x, o.y - h + 4, w * 0.42, Math.PI, 0); g.fill();
+    g.fillStyle = "rgba(255,255,255,.25)";
+    g.beginPath(); g.arc(o.x - w * 0.14, o.y - h - w * 0.2, w * 0.16, Math.PI, 0); g.fill();
+    g.fillStyle = "#ffd23e";
+    g.beginPath(); g.arc(o.x, o.y - h - w * 0.42 - 4, 5, 0, 7); g.fill();
+  } else {
+    const rise = shape === "steep" ? h * 0.95 : shape === "hip" ? h * 0.44 : h * 0.62;
+    const inset = shape === "hip" ? w * 0.2 : 0;
+    g.beginPath();
+    g.moveTo(o.x - w / 2 - 12, o.y - h);
+    g.lineTo(o.x - inset, o.y - h - rise);
+    g.lineTo(o.x + inset, o.y - h - rise);
+    g.lineTo(o.x + w / 2 + 12, o.y - h);
+    g.closePath(); g.fill();
+    g.fillStyle = "rgba(255,255,255,.18)";
+    g.beginPath();
+    g.moveTo(o.x + inset, o.y - h - rise);
+    g.lineTo(o.x + w / 2 + 12, o.y - h);
+    g.lineTo(o.x, o.y - h);
+    g.closePath(); g.fill();
+  }
   // Door, windows (lit at night), chimney smoke.
   g.fillStyle = "#7a5230";
   g.fillRect(o.x - 9, o.y - 34, 18, 34);
-  g.fillStyle = night > 0.35 ? "#ffd98a" : "#b8d4de";
-  g.fillRect(o.x - w / 2 + 12, o.y - h + 16, 15, 15);
-  g.fillRect(o.x + w / 2 - 27, o.y - h + 16, 15, 15);
-  g.strokeStyle = "#7a5230"; g.lineWidth = 2;
-  g.strokeRect(o.x - w / 2 + 12, o.y - h + 16, 15, 15);
-  g.strokeRect(o.x + w / 2 - 27, o.y - h + 16, 15, 15);
-  g.fillStyle = "#9a8a7a";
-  g.fillRect(o.x + w * 0.24, o.y - h - h * 0.52, 13, 24);
-  g.fillStyle = "rgba(255,255,255,.5)";
-  for (let i = 0; i < 3; i++) {
-    const ph = (t * 0.35 + o.seed + i * 0.33) % 1;
-    g.globalAlpha = 0.4 * (1 - ph);
+  g.fillStyle = "#ffd23e";
+  g.beginPath(); g.arc(o.x + 5, o.y - 17, 2.4, 0, 7); g.fill();
+  const winLit = night > 0.3;
+  for (const dx of [-w / 2 + 12, w / 2 - 27]) {
+    g.fillStyle = winLit ? "#ffd98a" : "#b8d4de";
+    g.fillRect(o.x + dx, o.y - h + 16, 15, 15);
+    g.strokeStyle = "#7a5230"; g.lineWidth = 2;
+    g.strokeRect(o.x + dx, o.y - h + 16, 15, 15);
     g.beginPath();
-    g.arc(o.x + w * 0.24 + 7 + ph * 16, o.y - h - h * 0.52 - ph * 44, 5 + ph * 9, 0, 7);
-    g.fill();
+    g.moveTo(o.x + dx + 7.5, o.y - h + 16); g.lineTo(o.x + dx + 7.5, o.y - h + 31);
+    g.stroke();
   }
-  g.globalAlpha = 1;
+  if (o.awning) { // striped shop awning over the door
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = i % 2 ? "#f4ead2" : o.roof;
+      g.beginPath();
+      g.moveTo(o.x - 30 + i * 12, o.y - 40);
+      g.lineTo(o.x - 18 + i * 12, o.y - 40);
+      g.lineTo(o.x - 14 + i * 12, o.y - 26);
+      g.lineTo(o.x - 26 + i * 12, o.y - 26);
+      g.closePath(); g.fill();
+    }
+  }
+  if (o.sign) { // hanging inn sign
+    g.strokeStyle = "#5d4028"; g.lineWidth = 3.4; g.lineCap = "round";
+    g.beginPath(); g.moveTo(o.x + w / 2 - 4, o.y - h + 8); g.lineTo(o.x + w / 2 + 22, o.y - h + 8); g.stroke();
+    g.fillStyle = "#c9a87a";
+    g.beginPath(); g.roundRect(o.x + w / 2 + 8, o.y - h + 10, 26, 22, 4); g.fill();
+    g.strokeStyle = "#7a5c3e"; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(o.x + w / 2 + 8, o.y - h + 10, 26, 22, 4); g.stroke();
+    g.fillStyle = "#ffd23e";
+    g.beginPath(); g.arc(o.x + w / 2 + 21, o.y - h + 21, 6, 0, 7); g.fill();
+  }
+  const chimneys = o.chimney || 1;
+  for (let ci = 0; ci < chimneys; ci++) {
+    const cxp = o.x + w * (ci === 0 ? 0.24 : -0.3);
+    const cyp = o.y - h - h * 0.52 - (ci ? 10 : 0);
+    g.fillStyle = "#9a8a7a";
+    g.fillRect(cxp, cyp, 13, 26);
+    g.fillStyle = "rgba(255,255,255,.5)";
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 0.35 + o.seed + i * 0.33 + ci * 0.5) % 1;
+      g.globalAlpha = 0.4 * (1 - ph);
+      g.beginPath();
+      g.arc(cxp + 7 + ph * 16, cyp - ph * 44, 5 + ph * 9, 0, 7);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
 }
 
 function lamp(g, o, night) {
@@ -444,7 +509,8 @@ export function drawObject(g, o, state, t, night) {
 }
 
 // A hooded traveler with a red scarf; NPCs share the body, own colours.
-export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color = "#3f7d8c", hood = "#2e5d6e", skin = "#f2c49b", swing = 0, hurt = false, scale = 1 } = {}) {
+export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color = "#3f7d8c", hood = "#2e5d6e", skin = "#f2c49b", swing = 0, hurt = false, scale = 1, outfit = null } = {}) {
+  if (outfit) { color = outfit.color; hood = outfit.hood; }
   const bob = moving ? Math.abs(Math.sin(phase)) * 4 : Math.sin(phase * 0.6) * 1.2;
   const legSwing = moving ? Math.sin(phase) * 11 : 0;
   shadow(g, x, y + 4, 17 * scale, 6 * scale);
@@ -469,8 +535,8 @@ export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color
   // Belt and satchel.
   g.fillStyle = "#6e4a2e"; g.fillRect(-12, -30, 25, 6);
   g.fillStyle = "#a87f52"; g.fillRect(-19, -28, 11, 13);
-  // Scarf, flowing behind.
-  g.fillStyle = "#c94f3d";
+  // Cape / scarf flowing behind, in the outfit's colours.
+  g.fillStyle = outfit ? outfit.cape : "#c94f3d";
   g.beginPath();
   g.moveTo(-4, -56);
   g.quadraticCurveTo(-26 - Math.sin(phase * 1.3) * 4, -50, -32, -38 + Math.sin(phase * 1.7) * 3);
@@ -486,6 +552,35 @@ export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color
   g.quadraticCurveTo(-14, -56, -7, -54);
   g.quadraticCurveTo(-2, -62, 4, -62);
   g.closePath(); g.fill();
+  if (outfit && outfit.hat === "helm") { // knight helm with a plume
+    g.fillStyle = "#c9d2de";
+    g.beginPath(); g.arc(0, -70, 14.5, Math.PI, 0); g.fill();
+    g.fillRect(-14, -72, 29, 7);
+    g.fillStyle = "#7a2e3a";
+    g.beginPath();
+    g.moveTo(-4, -84);
+    g.quadraticCurveTo(-24 - Math.sin(phase * 1.4) * 3, -88, -30, -72);
+    g.quadraticCurveTo(-14, -76, -2, -76);
+    g.closePath(); g.fill();
+  } else if (outfit && outfit.hat === "cap") { // ranger cap and feather
+    g.fillStyle = "#38603a";
+    g.beginPath(); g.arc(0, -72, 13, Math.PI, 0); g.fill();
+    g.fillRect(2, -74, 17, 4.4);
+    g.strokeStyle = "#ffd23e"; g.lineWidth = 3; g.lineCap = "round";
+    g.beginPath(); g.moveTo(-8, -82); g.quadraticCurveTo(-18, -96, -12, -104); g.stroke();
+  } else if (outfit && outfit.hat === "turban") { // dune dancer turban
+    g.fillStyle = "#f2e3bc";
+    g.beginPath(); g.ellipse(0, -78, 15, 10, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(0, -84, 10, 7, 0, 0, 7); g.fill();
+    g.fillStyle = "#c94f6d";
+    g.beginPath(); g.arc(9, -80, 3.6, 0, 7); g.fill();
+  } else if (outfit && outfit.hat === "band") { // smith headband
+    g.fillStyle = "#e06a3a";
+    g.fillRect(-13, -80, 27, 7);
+    g.beginPath();
+    g.moveTo(-13, -76); g.lineTo(-24, -64 + Math.sin(phase * 1.6) * 3); g.lineTo(-15, -70);
+    g.closePath(); g.fill();
+  }
   g.fillStyle = "#2e2a26";
   g.beginPath(); g.arc(8, -68, 1.9, 0, 7); g.fill();
   g.fillStyle = "rgba(240,140,120,.55)";
@@ -501,7 +596,7 @@ export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color
     const hx = 8 + Math.cos(armA) * 17, hy = -50 + Math.sin(armA) * 17;
     g.save();
     g.translate(hx, hy); g.rotate(armA - 0.5);
-    g.fillStyle = "#dfe6ec"; g.fillRect(0, -2.6, 40, 5.2);
+    g.fillStyle = outfit ? outfit.blade : "#dfe6ec"; g.fillRect(0, -2.6, 40, 5.2);
     g.beginPath(); g.moveTo(40, -2.6); g.lineTo(50, 0); g.lineTo(40, 2.6); g.closePath(); g.fill();
     g.fillStyle = "#c9a84c"; g.fillRect(-3, -7, 5, 14);
     g.restore();
@@ -514,39 +609,43 @@ export function drawPerson(g, x, y, { face = 1, phase = 0, moving = false, color
   g.restore();
 }
 
-export function drawHorse(g, h, rider) {
+export function drawHorse(g, h, rider, type = null) {
+  const bodyC = type ? type.body : "#9a6a42";
+  const maneC = type ? type.mane : "#4a3220";
+  const blanketC = type ? type.blanket : "#c94f3d";
+  const hs = type ? type.scale : 1;
   const trot = Math.sin(h.phase * 2);
   shadow(g, h.x, h.y + 8, 52, 15);
   g.save();
   g.translate(h.x, h.y);
-  g.scale(h.face, 1);
+  g.scale(h.face * hs, hs);
   // Legs.
-  g.strokeStyle = "#7a5230"; g.lineWidth = 8; g.lineCap = "round";
+  g.strokeStyle = maneC; g.lineWidth = 8; g.lineCap = "round";
   const legs = [[-30, trot * 13], [-18, -trot * 13], [26, -trot * 13], [38, trot * 13]];
   for (const [lx, sw] of legs) {
     g.beginPath(); g.moveTo(lx, -34); g.lineTo(lx + sw, 2); g.stroke();
   }
   // Body.
-  g.fillStyle = "#9a6a42";
+  g.fillStyle = bodyC;
   g.beginPath(); g.ellipse(2, -50, 52, 27, 0, 0, 7); g.fill();
-  g.fillStyle = "#a87a4e";
+  g.fillStyle = "rgba(255,255,255,.16)";
   g.beginPath(); g.ellipse(8, -58, 42, 19, -0.06, 0, 7); g.fill();
   // Tail.
-  g.strokeStyle = "#4a3220"; g.lineWidth = 9;
+  g.strokeStyle = maneC; g.lineWidth = 9;
   g.beginPath();
   g.moveTo(-48, -62);
   g.quadraticCurveTo(-66, -40 + trot * 5, -58, -8);
   g.stroke();
   // Neck and head, lowered to graze when idle.
   const graze = rider ? 0 : Math.max(0, Math.sin(h.graze * 0.5)) * 26;
-  g.strokeStyle = "#9a6a42"; g.lineWidth = 24;
+  g.strokeStyle = bodyC; g.lineWidth = 24;
   g.beginPath(); g.moveTo(38, -62); g.quadraticCurveTo(58, -84 + graze * 0.5, 72, -92 + graze); g.stroke();
   g.save();
   g.translate(76, -94 + graze);
   g.rotate(0.5 + graze * 0.012);
-  g.fillStyle = "#a87a4e";
+  g.fillStyle = bodyC;
   g.beginPath(); g.ellipse(10, 0, 24, 12, 0.25, 0, 7); g.fill();
-  g.fillStyle = "#7a5230";
+  g.fillStyle = maneC;
   g.beginPath(); g.moveTo(-8, -10); g.lineTo(-2, -26); g.lineTo(5, -11); g.closePath(); g.fill();
   g.fillStyle = "#2e2a26";
   g.beginPath(); g.arc(6, -4, 2.6, 0, 7); g.fill();
@@ -554,13 +653,27 @@ export function drawHorse(g, h, rider) {
   g.beginPath(); g.arc(28, 6, 3, 0, 7); g.fill();
   g.restore();
   // Mane.
-  g.strokeStyle = "#4a3220"; g.lineWidth = 10;
+  g.strokeStyle = maneC; g.lineWidth = 10;
   g.beginPath(); g.moveTo(30, -76); g.quadraticCurveTo(52, -96 + graze * 0.4, 68, -104 + graze); g.stroke();
   // Saddle blanket and saddle.
-  g.fillStyle = "#c94f3d"; g.fillRect(-20, -72, 44, 26);
+  g.fillStyle = blanketC; g.fillRect(-20, -72, 44, 26);
   g.fillStyle = "#ffd23e"; g.fillRect(-20, -50, 44, 5);
   g.fillStyle = "#6e4a2e";
   g.beginPath(); g.ellipse(2, -74, 19, 9, 0, 0, 7); g.fill();
+  if (type && type.id === "ember") { // warhorse barding
+    g.fillStyle = "#8c97a8";
+    g.beginPath(); g.ellipse(30, -52, 24, 22, 0, 0, 7); g.fill();
+    g.fillStyle = "#aab6c6";
+    g.beginPath(); g.ellipse(34, -58, 17, 15, 0, 0, 7); g.fill();
+    g.fillStyle = "#7a2e3a";
+    g.beginPath(); g.arc(30, -52, 6, 0, 7); g.fill();
+  }
+  if (type && (type.id === "gale" || type.id === "frost")) { // feathered fetlocks
+    g.strokeStyle = maneC; g.lineWidth = 5; g.lineCap = "round";
+    for (const lx of [-30, -18, 26, 38]) {
+      g.beginPath(); g.moveTo(lx, -8); g.lineTo(lx - 7, 3); g.stroke();
+    }
+  }
   g.restore();
 }
 

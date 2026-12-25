@@ -1,7 +1,7 @@
 // The vale itself: geography, the pre-rendered terrain, and everything
 // planted on it — trees, houses, chests, star shards and moonherbs.
 
-import { WORLD_W, WORLD_H, SEED, BELLS, TOWNS, ROADS, RIVER, LAKE, SEA_Y, VOLCANO } from "./config.js";
+import { WORLD_W, WORLD_H, SEED, BELLS, TOWNS, ROADS, RIVER, LAKE, SEA_Y, VOLCANO, HOMESTEAD } from "./config.js";
 import { makeRng, fbm, noise2, clamp, lerp, dist, polylineDistance, samplePolyline } from "./random.js";
 
 export const roadSamples = ROADS.flatMap((r) => samplePolyline(r, 40));
@@ -130,6 +130,21 @@ export function paintTerrain() {
     g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.8 * scale, t.r * 0.64 * scale, 0, 0, 7); g.fill();
     g.strokeStyle = "rgba(140,110,70,.45)"; g.lineWidth = 3;
     g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.8 * scale, t.r * 0.64 * scale, 0, 0, 7); g.stroke();
+    // Paved ring, crossing paths and flower beds on the common.
+    g.strokeStyle = "rgba(160,128,84,.55)"; g.lineWidth = 10 * scale;
+    g.beginPath(); g.ellipse(t.x * scale, t.y * scale, t.r * 0.46 * scale, t.r * 0.37 * scale, 0, 0, 7); g.stroke();
+    g.lineWidth = 16 * scale; g.strokeStyle = "rgba(190,160,110,.7)"; g.lineCap = "round";
+    g.beginPath();
+    g.moveTo((t.x - t.r * 0.8) * scale, t.y * scale); g.lineTo((t.x + t.r * 0.8) * scale, t.y * scale);
+    g.moveTo(t.x * scale, (t.y - t.r * 0.64) * scale); g.lineTo(t.x * scale, (t.y + t.r * 0.64) * scale);
+    g.stroke();
+    for (let i = 0; i < 26; i++) {
+      const a = rng() * 6.28, rr = 0.55 + rng() * 0.2;
+      const fx = (t.x + Math.cos(a) * t.r * rr) * scale;
+      const fy = (t.y + Math.sin(a) * t.r * rr * 0.8) * scale;
+      g.fillStyle = ["#c94f6d", "#ffd23e", "#f2a7c3", "#ffffff"][i % 4];
+      g.beginPath(); g.arc(fx, fy, 3.4 * scale + 1, 0, 7); g.fill();
+    }
   }
   // The volcano cone and its lava seams.
   const vg = g.createRadialGradient(VOLCANO.x * scale, VOLCANO.y * scale, 10, VOLCANO.x * scale, VOLCANO.y * scale, VOLCANO.r * scale);
@@ -161,7 +176,7 @@ function nearRoadOrWater(x, y, pad) {
 
 function nearPlace(x, y, pad) {
   for (const b of BELLS) if (dist(x, y, b.x, b.y) < pad) return true;
-  for (const t of TOWNS) if (dist(x, y, t.x, t.y) < t.r * 0.72) return true;
+  for (const t of TOWNS) if (dist(x, y, t.x, t.y) < t.r * 0.98) return true;
   return false;
 }
 
@@ -175,6 +190,7 @@ export function plantWorld() {
   for (let i = 0; i < 5200; i++) {
     const x = 60 + rng() * (WORLD_W - 120), y = 60 + rng() * (WORLD_H - 160);
     if (nearRoadOrWater(x, y, 58) || nearPlace(x, y, 130)) continue;
+    if (dist(x, y, HOMESTEAD.x, HOMESTEAD.y) < 360) continue; // your homestead plot stays clear
     const b = biomeAt(x, y);
     const density = b === "forest" ? 0.58 : b === "meadow" ? 0.27 : b === "snow" ? 0.34 : b === "coast" ? 0.14 : 0.26;
     if (rng() > density) continue;
@@ -187,6 +203,7 @@ export function plantWorld() {
   for (let i = 0; i < 1500; i++) {
     const x = rng() * WORLD_W, y = rng() * WORLD_H;
     if (isWater(x, y)) continue;
+    if (dist(x, y, HOMESTEAD.x, HOMESTEAD.y) < 330) continue;
     const b = biomeAt(x, y);
     if (b === "meadow" || b === "forest") add(rng() < 0.5 ? "flowers" : "grass", x, y);
     else if (b === "coast") add("grass", x, y);
@@ -197,11 +214,43 @@ export function plantWorld() {
   // stall and landmark buildings. A well and lanterns at the centre.
   const clearPoints = [[900, 2180], [2050, 2720], [4470, 1090], [1130, 2150]]; // stable, jetty, forge, paddock gate
   const placedHouses = [];
+  // Each town builds in its own way: Lanternbrook cottages in many
+  // roof colours, Ferry Dock weathered stilt wood, caravanserai adobe
+  // domes and flat roofs, Ember Forge grey stone under tall chimneys.
+  const TOWN_STYLES = {
+    lanternbrook: [
+      { wall: "#f6ecd4", roof: "#b8543f", shape: "gable" },
+      { wall: "#f2e3bc", roof: "#3f7d8c", shape: "hip" },
+      { wall: "#f8f0dc", roof: "#c98a3d", shape: "gable", sign: true },
+      { wall: "#efe0cc", roof: "#7a5a8c", shape: "steep" },
+      { wall: "#f6ecd4", roof: "#5d8a52", shape: "hip", awning: true },
+      { wall: "#f2e8d8", roof: "#c94f6d", shape: "gable" },
+    ],
+    ferrydock: [
+      { wall: "#b8c4c8", roof: "#3f7d8c", shape: "gable", stilts: true },
+      { wall: "#a8b8bc", roof: "#4a5a6e", shape: "steep", sign: true },
+      { wall: "#c4cdd0", roof: "#6e8a94", shape: "hip", stilts: true },
+      { wall: "#b0bec4", roof: "#2e5d6e", shape: "gable", awning: true },
+    ],
+    caravanserai: [
+      { wall: "#e8d0a8", roof: "#c98a3d", shape: "dome" },
+      { wall: "#dfc298", roof: "#b87a3a", shape: "flat" },
+      { wall: "#ecd8b4", roof: "#a86a4a", shape: "dome", awning: true },
+      { wall: "#e2c8a0", roof: "#c98a3d", shape: "flat", sign: true },
+    ],
+    emberforge: [
+      { wall: "#9a8f84", roof: "#4c3e3a", shape: "steep", chimney: 2 },
+      { wall: "#8f8578", roof: "#6e4a3a", shape: "gable", chimney: 2 },
+      { wall: "#a89c8e", roof: "#3a3230", shape: "steep", sign: true },
+      { wall: "#94887c", roof: "#7a4a34", shape: "hip", chimney: 1 },
+    ],
+  };
   for (const t of TOWNS) {
-    const n = t.id === "lanternbrook" ? 9 : 6;
+    const n = t.id === "lanternbrook" ? 6 : 4;
+    const styles = TOWN_STYLES[t.id] || TOWN_STYLES.lanternbrook;
     for (let i = 0; i < n; i++) {
       const base = (i / n) * Math.PI * 2 + 0.22 + (rng() - 0.5) * 0.14;
-      const r = t.r * ((i % 2 ? 0.98 : 0.72) + rng() * 0.1);
+      const r = t.r * ((i % 2 ? 1.24 : 0.94) + rng() * 0.12);
       for (let attempt = 0; attempt < 24; attempt++) {
         // Swing either way around the base angle, then try a nearer
         // and a farther ring, before giving the plot up as a street.
@@ -213,16 +262,17 @@ export function plantWorld() {
         if (BELLS.some((b) => dist(x, y, b.x, b.y) < 120)) continue;
         if (clearPoints.some(([cx, cy]) => dist(x, y, cx, cy) < 125)) continue;
         if (dist(x, y, t.x + 128, t.y + 96) < 108 || dist(x, y, t.x + 64, t.y + 58) < 108) continue;
-        if (placedHouses.some((h) => dist(x, y, h.x, h.y) < 148)) continue;
+        if (placedHouses.some((h) => dist(x, y, h.x, h.y) < 205)) continue;
         placedHouses.push({ x, y });
-        add("house", x, y, { s: 1, roof: t.roof, w: 64 + rng() * 34, h: 50 + rng() * 34 });
+        const style = styles[i % styles.length]; // cycle styles so no two neighbours match
+        add("house", x, y, { s: 1, ...style, w: 62 + rng() * 44, h: 48 + rng() * 42 });
         break;
       }
     }
     add("well", t.x + 64, t.y + 58, { s: 1 });
     add("stall", t.x + 128, t.y + 96, { roof: t.roof });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
       add("lamp", t.x + Math.cos(a) * t.r * 0.52, t.y + Math.sin(a) * t.r * 0.42);
     }
     // Towns that share a bell already get that bell's signpost.
@@ -232,7 +282,7 @@ export function plantWorld() {
   const yardKinds = new Set(["pine", "oak", "bush", "rock", "cactus", "deadTree", "flowers", "grass"]);
   for (let i = objects.length - 1; i >= 0; i--) {
     const o = objects[i];
-    if (yardKinds.has(o.kind) && placedHouses.some((h) => dist(o.x, o.y, h.x, h.y) < 92)) objects.splice(i, 1);
+    if (yardKinds.has(o.kind) && placedHouses.some((h) => dist(o.x, o.y, h.x, h.y) < 118)) objects.splice(i, 1);
   }
   // Lanterns along the roads: the route home, lit.
   roadSamples.forEach(([x, y], i) => { if (i % 7 === 3) add("lamp", x + 34, y - 20); });

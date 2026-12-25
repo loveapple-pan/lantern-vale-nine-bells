@@ -1,7 +1,8 @@
 // The task that pulls you across the vale: nine waybells, side errands,
 // the village shop, and what happens when the last echo comes home.
 
-import { BELLS, TOWNS, SHOP } from "./config.js";
+import { BELLS, TOWNS, SHOP, HOMESTEAD } from "./config.js";
+import { unlock, checkTitles } from "./progression.js";
 import { dist } from "./random.js";
 import { sfx } from "./audio.js";
 import { spawnParticles, addFloater, gainXp } from "./entities.js";
@@ -61,6 +62,9 @@ export function ringBell(state, bell) {
     t: 3.6,
   };
   state.stats.bells = q.rung.size;
+  if (q.rung.size >= 3) unlock(state, "outfit", "ranger");
+  if (bell.id === "snowcap") { unlock(state, "outfit", "shrine"); unlock(state, "horse", "frost"); }
+  checkTitles(state);
 }
 
 export function finishQuest(state) {
@@ -91,7 +95,7 @@ export function findInteraction(state) {
   }
   for (const n of state.npcs) {
     const d = dist(p.x, p.y, n.x, n.y);
-    if (d < 92) options.push({ kind: "npc", npc: n, d, label: `E — Talk to ${n.name}, ${n.role}` });
+    if (d < 92) options.push({ kind: "npc", npc: n, d: d * 0.7, label: `E — Talk to ${n.name}, ${n.role}` });
   }
   for (const c of state.world.chests) {
     if (c.opened) continue;
@@ -104,6 +108,8 @@ export function findInteraction(state) {
     const d = dist(p.x, p.y, t.x + 128, t.y + 96);
     if (d < 112) options.push({ kind: "shop", town: t, d: d * 0.55, label: `E — ${t.name} market stall` });
   }
+  const hd = dist(p.x, p.y, HOMESTEAD.x, HOMESTEAD.y);
+  if (hd < 330) options.push({ kind: "homestead", d: hd * 0.4, label: "E / H — Your homestead: build · farm · craft · rest" });
   options.sort((a, b) => a.d - b.d);
   return options[0] || null;
 }
@@ -123,6 +129,9 @@ export function doInteraction(state, hit) {
     sfx.talk();
   } else if (hit.kind === "npc") {
     talkTo(state, hit.npc);
+  } else if (hit.kind === "homestead") {
+    state.panel = { kind: "homestead", index: 1 };
+    sfx.talk();
   }
 }
 
@@ -143,6 +152,14 @@ export function talkTo(state, npc) {
                "The map's dotted route points at the nearest silent bell. Or trust your feet."];
     }
   }
+  if (npc.name === "Pip" && q.rung.size >= 1 && !state.player.horsesOwned.includes("gale")) {
+    unlock(state, "horse", "gale");
+    lines = ["You rang a waybell! Gale has been pawing the gate ever since — she's yours.",
+             "White as wind, faster than Biscuit, and she leaps like a deer. Press C to choose your horse, Space for her Wind Leap."];
+    state.dialogue = { npc, lines, index: 0 };
+    sfx.talk();
+    return;
+  }
   if (npc.name === "Wren" && !q.herbsDelivered && q.herbs >= 10) {
     q.herbsDelivered = true;
     state.player.potions += 3;
@@ -161,7 +178,9 @@ export function talkTo(state, npc) {
 export function buyItem(state, item) {
   const p = state.player;
   const owned = (item.id === "boots" && p.boots) || (item.id === "saddle" && p.saddle) ||
-    (item.id === "sword" && p.sword >= 2);
+    (item.id === "sword" && p.sword >= 2) ||
+    (item.id === "outfit-knight" && p.outfitsOwned.includes("knight")) ||
+    (item.id === "outfit-dune" && p.outfitsOwned.includes("dune"));
   if (owned) { addFloater(state, p.x, p.y - 70, "Already yours", "#ffffff"); return; }
   if (p.gold < item.price) {
     addFloater(state, p.x, p.y - 70, `Needs ${item.price} gold`, "#ff9a8a");
@@ -173,6 +192,10 @@ export function buyItem(state, item) {
   if (item.id === "saddle") p.saddle = true;
   if (item.id === "sword") p.sword = 2;
   if (item.id === "heart") { p.maxHearts++; p.hearts = p.maxHearts; }
+  if (item.id === "outfit-knight") { unlock(state, "outfit", "knight"); p.outfit = "knight"; }
+  if (item.id === "outfit-dune") { unlock(state, "outfit", "dune"); p.outfit = "dune"; }
+  if (item.id === "wood") p.materials.wood += 6;
+  if (item.id === "stone") p.materials.stone += 6;
   addFloater(state, p.x, p.y - 70, `${item.name}!`, "#aef29a");
   spawnParticles(state, p.x, p.y - 30, 18, "#aef29a");
   sfx.coin();
@@ -187,6 +210,7 @@ export function collectPickups(state) {
     p.gold += 6;
     addFloater(state, s.x, s.y - 40, `Star shard ${state.quest.shards}/30`, "#8ad4ff");
     spawnParticles(state, s.x, s.y - 12, 14, "#8ad4ff");
+    checkTitles(state);
     sfx.pickup();
   }
   for (const h of state.world.herbs) {
