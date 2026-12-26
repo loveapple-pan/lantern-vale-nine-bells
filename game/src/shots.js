@@ -28,8 +28,9 @@ export function applyShot(state, name) {
     state.horse.x = p.x; state.horse.y = p.y; state.horse.face = 1;
     state.quest.rung = new Set(["windmill", "harbor", "oak"]);
     state.quest.shards = 12; state.quest.herbs = 3;
-    state.timeOfDay = 0.4; // morning
+    state.timeOfDay = 0.66; // golden dusk, lanterns lit
     state.prog.weather = { kind: "clear", timer: 999 };
+    state.banner = { title: "✦ Lantern Vale ✦", sub: "Ring 9 waybells · 4 horses · 6 outfits · build a homestead", t: 99 };
   } else if (name === "town") {
     // Lanternbrook plaza at dusk, houses sparse and all different,
     // character panel open: outfits, horses, class and titles.

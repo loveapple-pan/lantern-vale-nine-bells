@@ -581,7 +581,8 @@ export function drawBanner(g, state) {
   g.fillText(b.title, VIEW_W / 2, 130);
   g.fillStyle = "rgba(244,232,200,.92)";
   g.font = "16.5px Georgia, serif";
-  wrapText(g, b.sub, VIEW_W / 2 - w / 2 + 34, 158, w - 68, 21, 2);
+  g.textAlign = "left";
+  wrapText(g, b.sub, VIEW_W / 2 - g.measureText(b.sub).width / 2, 158, w - 68, 21, 2);
   g.restore();
 }
 
